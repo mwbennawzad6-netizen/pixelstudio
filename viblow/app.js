@@ -1,9 +1,9 @@
 /* Viblow: runs the whole job and shows it. Every step has a backup, so a job always ends in a finished video. */
-import { Err, sleep, store, HF, Helper, clipMakers, pictureMakers, freePhoto } from './engines.js?v=5';
-import { writeScript, describeLines, translateCaps, toVoiceWords, simpleScript, linesOnly, splitLines, postText, notForFamilies, PLAN } from './writer.js?v=5';
-import { Stage, saveFilm, mixSound, timeWords, chunkWords, loadFonts, pickMove, SIZES } from './film.js?v=5';
-import { themeFor } from './scenes.js?v=5';
-import { videos, box } from './store.js?v=5';
+import { Err, sleep, store, HF, Helper, clipMakers, pictureMakers, freePhoto } from './engines.js?v=6';
+import { writeScript, describeLines, translateCaps, toVoiceWords, simpleScript, linesOnly, splitLines, postText, notForFamilies, PLAN } from './writer.js?v=6';
+import { Stage, saveFilm, mixSound, timeWords, chunkWords, loadFonts, pickMove, SIZES } from './film.js?v=6';
+import { themeFor } from './scenes.js?v=6';
+import { videos, box } from './store.js?v=6';
 
 const $ = s => document.querySelector(s), body = document.body;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids) if (k != null) e.append(k); return e; };

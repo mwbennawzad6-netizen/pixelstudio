@@ -1,5 +1,5 @@
 /* Viblow writer: turns an idea into scenes. Asks the free text AI first; if it is busy, writes something simple itself. */
-import { askWriter, translate, inLang, Err } from './engines.js?v=5';
+import { askWriter, translate, inLang, Err } from './engines.js?v=6';
 
 export const LANGS = { en: 'English', ku: 'Central Kurdish (Sorani), in Arabic script', ar: 'Arabic', ru: 'Russian' };
 export const PLAN = { 15: { n: 3, w: 12 }, 30: { n: 6, w: 12 }, 45: { n: 8, w: 13 }, 60: { n: 10, w: 14 } };
@@ -48,11 +48,12 @@ ${RULES}`;
 // The person's own words. English is kept word for word; Kurdish, Arabic and Russian are translated for the English voice.
 export async function describeLines({ lines, signal, onState }) {
   const en = await Promise.all(lines.map(async l => { const from = ['ru', 'ku', 'ar'].find(x => inLang(l, x)); if (!from) return l; try { return await translate(l, from, { signal, toEnglish: true }); } catch (e) { if (e.code === 'stop') throw e; return l; } }));
+  const foreign = lines.map((l, i) => en[i] !== l || !LATIN.test(l));
   const sys = `You plan pictures for a short narrated video for families. You get numbered sentences. Think briefly. Answer with JSON only:
 {${SHAPE}
-"scenes": exactly ${lines.length}, one for each sentence, in the same order. "say" is the sentence copied word for word; if it is not English, translate it into natural English.
+"scenes": exactly ${lines.length}, one for each sentence, in the same order. ${foreign.some(Boolean) ? '"say" is the sentence in natural spoken English. The sentences were translated one by one by a machine, so make them fit together as one story: the same person stays he or she all the way through (a girl is always she), the same tense, the right names. Keep the meaning, add nothing, drop nothing.' : '"say" is the sentence copied word for word.'}
 ${RULES}`;
-  try { return await askWriter(sys, en.map((l, i) => `${i + 1}. ${l}`).join('\n'), { signal, onState, check: j => { const s = tidy(j, lines.length); if (s.scenes.length !== lines.length) throw new Err('bad', 'lines do not match'); s.scenes.forEach((x, i) => { if (LATIN.test(en[i])) x.say = en[i]; }); return s; } }); }
+  try { return await askWriter(sys, en.map((l, i) => `${i + 1}. ${l}`).join('\n'), { signal, onState, check: j => { const s = tidy(j, lines.length); if (s.scenes.length !== lines.length) throw new Err('bad', 'lines do not match'); s.scenes.forEach((x, i) => { if (!foreign[i]) x.say = lines[i]; else if (!LATIN.test(x.say) && LATIN.test(en[i])) x.say = en[i]; }); return s; } }); }
   catch (e) { if (e.code === 'stop') throw e; return linesOnly(en); }
 }
 const LATIN = /^[\x00-\u024F\u2010-\u2027]+$/;
