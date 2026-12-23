@@ -1,10 +1,10 @@
 /* © 2026 mwbennawzad6-netizen. All rights reserved. Do not copy: see https://mwbennawzad6-netizen.github.io/pixelstudio/terms/ */
 /* Bubblereel: runs the whole job and shows it. Every step has a backup, so a job always ends in a finished video. */
-import { Err, sleep, store, HF, Helper, clipMakers, pictureMakers, freePhoto } from './engines.js?v=9';
-import { writeScript, describeLines, translateCaps, toVoiceWords, simpleScript, linesOnly, splitLines, postText, notForFamilies, PLAN } from './writer.js?v=9';
-import { Stage, saveFilm, mixSound, timeWords, chunkWords, loadFonts, pickMove, SIZES } from './film.js?v=9';
-import { themeFor } from './scenes.js?v=9';
-import { videos, box } from './store.js?v=9';
+import { Err, sleep, store, HF, Helper, clipMakers, pictureMakers, freePhoto } from './engines.js?v=10';
+import { writeScript, describeLines, translateCaps, toVoiceWords, simpleScript, linesOnly, splitLines, postText, notForFamilies, PLAN } from './writer.js?v=10';
+import { Stage, saveFilm, mixSound, timeWords, chunkWords, loadFonts, pickMove, SIZES } from './film.js?v=10';
+import { themeFor } from './scenes.js?v=10';
+import { videos, box } from './store.js?v=10';
 
 { let k = 7; for (const c of location.hostname) k = (k * 31 + c.charCodeAt(0)) >>> 0; if (window.__blocked || k !== 1149542384 && !/^(localhost|127\.0\.0\.1)$|\.translate\.goog$/.test(location.hostname)) throw new Error('This page only works at https://mwbennawzad6-netizen.github.io/pixelstudio/'); }
 const $ = s => document.querySelector(s), body = document.body;
@@ -102,7 +102,7 @@ async function speakAll(j) {
 async function makeVisuals(j) {
   const S = j.scenes, sig = j.hurry.signal, t0 = Date.now(), patience = (100 + S.length * 70) * 1000, off = new AbortController(), kill = () => off.abort(); sig.addEventListener('abort', kill, { once: true }); const timer = setTimeout(kill, patience);
   const need = () => S.filter(s => !has(s)), over = () => off.signal.aborted || !need().length, dead = new Set();
-  const say = (s, who) => st => { s.claims.set(who, st); s.state = describe(who, st); cardOf(j, s); };
+  const say = (s, who) => st => { if (off.signal.aborted || (who === 'clip' ? s.clip : has(s))) return; s.claims.set(who, st); s.state = describe(who, st); cardOf(j, s); }; // a slower server can still report about a scene that is ready
   const goal = HF.token ? S.length : Math.min(3, S.length); // without an account there are only a few free clips a day: the opening scenes get them
   const clips = (async () => {
     let misses = 0, made = 0; if (!HF.token && Date.now() < store.get('cliprest', 0)) return;
@@ -127,6 +127,7 @@ async function makeVisuals(j) {
   const lanes = navigator.onLine === false ? [] : [lane('hidream', 3), sleep(2500, off.signal).then(() => lane('hidream', 3), () => {}), later(), clips.then(() => HF.token && !HF.blocked ? lane('flux', 2) : 0), sleep(60000, off.signal).then(() => lane('horde', 1), () => {})];
   const watch = setInterval(() => { if (job !== j) return; for (const s of S) for (const [who, st] of s.claims) if (st.s === 'wait' && !has(s)) { s.state = describe(who, st); const t = document.querySelector(`#c${s.id} .tag`); if (t) t.textContent = s.state; } bump(j); steps(j); }, 1000);
   try { if (lanes.length) await Promise.race([Promise.allSettled(lanes.slice(0, 3)).then(() => Promise.allSettled(lanes)), (async () => { while (!over()) await sleep(500); })()]); if (!off.signal.aborted) { j.extra = true; await Promise.race([clips, sleep(HF.token ? 300000 : 100000, off.signal)]); } } catch (_) {} finally { clearInterval(watch); clearTimeout(timer); kill(); }
+  for (const s of S) if (has(s) && s.state) { s.state = ''; cardOf(j, s); }
   if (j.stop.signal.aborted) throw new Err('stop'); await fillGaps(j); mark(j, 'make');
 }
 async function fillGaps(j) { // nothing came back for these scenes: use a backup, never leave a hole
@@ -144,8 +145,11 @@ function deepen(j, s) { // 3D depth for the camera move; a nice extra, never req
 async function finish(j) {
   const S = j.scenes, { opts } = j; j.step = 'film'; steps(j); setP(Math.max(j.p, .84)); await Promise.race([Promise.allSettled([j.capsJob, ...S.map(s => s.depthJob)]), sleep(60000)]); if (j.stop.signal.aborted) throw new Err('stop');
   const LEAD = .16; let at = 0, lastPaint = ''; const seenPaint = new Set(), day = ['night', 'dawn', 'day', 'sunset'], themeOf = s => { const t = themeFor(`${s.show} ${s.photo}`, s.seed); if (!has(s)) { for (let k = 0; k < 4 && seenPaint.has(t.kind + t.mood); k++) t.mood = day[(day.indexOf(t.mood) + 1) % 4]; if (t.kind + t.mood === lastPaint) t.mood = day[(day.indexOf(t.mood) + 1) % 4]; lastPaint = t.kind + t.mood; seenPaint.add(lastPaint); } return t; };
+  const speaks = s => opts.voice !== 'none' && !j.noVoice && s.audio, lenOf = s => speaks(s) ? s.audio.length / s.rate : clamp(guess(s) + .5, 2.6, 8);
+  // Short sentences would make the film shorter than the length the person picked: hold each picture a little longer, 1.3 s at most.
+  const hold = opts.mode === 'own' ? 0 : clamp((opts.seconds * .93 - S.reduce((a, s) => a + lenOf(s) + LEAD + .34, .61)) / S.length, 0, 1.3);
   const voices = [], cuts = [], list = S.map((s, i) => {
-    const spoken = opts.voice !== 'none' && !j.noVoice && s.audio, len = spoken ? s.audio.length / s.rate : clamp(guess(s) + .5, 2.6, 8), dur = LEAD + len + (i === S.length - 1 ? .95 : .34), text = opts.lang === 'off' ? '' : (opts.lang !== 'en' && s.cap) || s.say; if (spoken) voices.push({ at: at + LEAD, audio: s.audio, rate: s.rate }); if (i) cuts.push(at); at += dur;
+    const spoken = speaks(s), len = lenOf(s), dur = LEAD + len + hold + (i === S.length - 1 ? .95 : .34), text = opts.lang === 'off' ? '' : (opts.lang !== 'en' && s.cap) || s.say; if (spoken) voices.push({ at: at + LEAD, audio: s.audio, rate: s.rate }); if (i) cuts.push(at); at += dur;
     return { dur, kind: s.clip ? 'clip' : 'pic', clip: s.clip, picture: s.picture, depth: s.depth, crop: s.crop, theme: themeOf(s), move: pickMove(s.motion, s.i), air: airOf(s), caps: text ? chunkWords(timeWords(text, LEAD, LEAD + len - .08)) : null };
   });
   await loadFonts(list.flatMap(s => (s.caps || []).flatMap(c => c.words.map(w => w.w))).join(' ').slice(0, 400)); let sound = null; const nature = opts.nature === 'off' ? 'off' : j.ambience; try { if (voices.length || (nature !== 'off')) sound = await mixSound({ dur: at, voices, nature, cuts }); } catch (e) { console.warn('sound', e); if (voices.length) { try { sound = await mixSound({ dur: at, voices, nature: 'off', cuts: [] }); } catch (_) {} } }
