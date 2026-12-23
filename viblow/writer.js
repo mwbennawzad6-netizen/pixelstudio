@@ -1,18 +1,15 @@
 /* Viblow writer: turns an idea into scenes. Asks the free text AI first; if it is busy, writes something simple itself. */
-import { askWriter } from './engines.js?v=2';
+import { askWriter, translate, inLang, Err } from './engines.js?v=3';
 
 export const LANGS = { en: 'English', ku: 'Central Kurdish (Sorani), in Arabic script', ar: 'Arabic', ru: 'Russian' };
-export const PLAN = { 15: { n: 3, w: '9 to 11' }, 30: { n: 6, w: '9 to 11' }, 45: { n: 8, w: '11 to 13' }, 60: { n: 10, w: '12 to 14' } };
+export const PLAN = { 15: { n: 3, w: 12 }, 30: { n: 6, w: 12 }, 45: { n: 8, w: 13 }, 60: { n: 10, w: 14 } };
 
-const RULES = `Rules:
-- "say": natural spoken English, easy words, no emojis, no hashtags, no stage directions.
-- "show": what the camera sees, 20 to 35 words: subject, place, light, distance. Say the main subject's look again in every scene so all scenes match. Never ask for text, letters, logos or screens in the picture.
-- "motion": what moves and how the camera moves, at most 14 words.
-- "photo": 2 or 3 words naming a landscape, object, animal or building that fits (never a person).
-- People are modestly dressed. No nudity, romance, gore, alcohol, drugs, gambling or hate. Never show or name a real living person.
-- Religious topics: be respectful. Never picture God, prophets, angels or companions; show places, nature or light instead. Never quote or invent scripture or hadith.
-- If the idea is not right for families, write a safe video about the nearest good topic.
-- Do not state numbers or facts unless you are sure they are true.`;
+const SHAPE = '"title":"...","ambience":"wind|rain|sea|fire|birds|none","scenes":[{"say":"...","show":"...","motion":"...","photo":"..."}]}';
+const RULES = `"title": at most 6 words.
+"show": what the camera sees, about 25 words: subject, place, light, distance. Describe the main subject's look with the same words in every scene, so all scenes match. Never ask for text, letters, logos or screens.
+"motion": what moves and how the camera moves, about 10 words.
+"photo": 2 or 3 words naming a landscape, object, animal or building that fits, never a person.
+Rules: "say", "show", "motion" and "photo" are always English, whatever language you are given. No emojis, hashtags or stage directions. People are modestly dressed. No nudity, romance, gore, alcohol, drugs, gambling or hate. Never show or name a real living person. Be respectful with religion: never picture God, prophets, angels or companions; show places, nature or light instead, and never quote or invent scripture or hadith. If the idea is not right for families, write a safe video about the nearest good topic. State no number or fact unless you are sure it is true.`;
 
 const clean = s => String(s == null ? '' : s).replace(/[*_#`~<>|{}\[\]]/g, '').replace(/\p{Extended_Pictographic}/gu, '').replace(/\s+/g, ' ').trim();
 const capFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
@@ -31,41 +28,57 @@ export function simpleScript(idea, n) {
   return { title: capFirst(id.split(' ').slice(0, 7).join(' ')) || 'My video', ambience: 'wind', scenes: out, simple: true };
 }
 
-function tidy(j, n, lang) {
-  const list = Array.isArray(j.scenes) ? j.scenes : Array.isArray(j) ? j : []; const scenes = list.map(s => ({ say: clean(s.say), cap: lang && lang !== 'en' ? clean(s.cap) : '', show: clean(s.show), motion: clean(s.motion), photo: clean(s.photo) })).filter(s => s.say.split(' ').length >= 2).slice(0, n);
+function tidy(j, n) {
+  const list = Array.isArray(j.scenes) ? j.scenes : Array.isArray(j) ? j : []; const scenes = list.map(s => ({ say: clean(s.say), cap: '', show: clean(s.show), motion: clean(s.motion), photo: clean(s.photo) })).filter(s => s.say.split(' ').length >= 2).slice(0, n);
   for (const s of scenes) { if (!s.show) s.show = s.say; if (!/[.!?]$/.test(s.say)) s.say += '.'; }
   return { title: clean(j.title).slice(0, 70) || 'My video', ambience: ['wind', 'rain', 'sea', 'fire', 'birds', 'none'].includes(String(j.ambience).toLowerCase()) ? String(j.ambience).toLowerCase() : 'wind', scenes };
 }
 
-export async function writeScript({ idea, seconds, lang, signal, onState }) {
-  const { n, w } = PLAN[seconds], cap = lang && lang !== 'en' && lang !== 'off';
-  const sys = `You write scripts for short, family-friendly videos. Answer with JSON only:
-{"title":"at most 6 words","ambience":"wind|rain|sea|fire|birds|none","scenes":[{"say":"...",${cap ? `"cap":"the same sentence translated into ${LANGS[lang]}",` : ''}"show":"...","motion":"...","photo":"..."}]}
-Exactly ${n} scenes. Every "say" is one sentence of ${w} words. The first is a hook that makes people stop scrolling. Each scene moves the story on. The last one closes it with a clear ending.
-The idea can be in any language; "say", "show", "motion" and "photo" are always English.
+export async function writeScript({ idea, seconds, signal, onState }) {
+  const { n, w } = PLAN[seconds];
+  const sys = `You write short narrated videos for families. Think briefly and do not count words. Answer with JSON only:
+{"story":"...",${SHAPE}
+
+"story": the whole narration as one paragraph of ${n} sentences that a calm storyteller reads aloud. Every sentence is a complete sentence of about ${w} words with a subject and a verb, never a fragment or a poem. The first is a hook: a strong image or question nobody can scroll past. Then one clear problem, a turning point, and a last sentence people remember. Each sentence follows from the one before. One narrator, one tense, correct and natural simple English. If the idea is a lesson or a question, tell it through one concrete example.
+"scenes": exactly ${n}. "say" is sentence 1, 2, 3 and so on, word for word.
 ${RULES}`;
-  const j = await askWriter(sys, 'Idea: ' + idea.slice(0, 1200), { signal, onState }), s = tidy(j, n, lang);
-  if (s.scenes.length < Math.min(3, n)) throw new Error('too short'); return s;
+  return await askWriter(sys, 'Idea: ' + idea.slice(0, 1200), { signal, onState, check: j => { const s = tidy(j, n); if (s.scenes.length < Math.min(3, n)) throw new Err('bad', 'too short'); return s; } });
 }
 
-export async function describeLines({ lines, lang, signal, onState }) {
-  const cap = lang && lang !== 'en' && lang !== 'off';
-  const sys = `You plan pictures for a short, family-friendly video. You get numbered sentences. Answer with JSON only:
-{"title":"at most 6 words","ambience":"wind|rain|sea|fire|birds|none","scenes":[{"say":"...",${cap ? `"cap":"the sentence in ${LANGS[lang]}",` : ''}"show":"...","motion":"...","photo":"..."}]}
-Exactly ${lines.length} scenes, in the same order. "say" is the sentence copied word for word; if it is not English, translate it into natural English.
+// The person's own words. English is kept word for word; Kurdish, Arabic and Russian are translated for the English voice.
+export async function describeLines({ lines, signal, onState }) {
+  const en = await Promise.all(lines.map(async l => { const from = ['ru', 'ku', 'ar'].find(x => inLang(l, x)); if (!from) return l; try { return await translate(l, from, { signal, toEnglish: true }); } catch (e) { if (e.code === 'stop') throw e; return l; } }));
+  const sys = `You plan pictures for a short narrated video for families. You get numbered sentences. Think briefly. Answer with JSON only:
+{${SHAPE}
+"scenes": exactly ${lines.length}, one for each sentence, in the same order. "say" is the sentence copied word for word; if it is not English, translate it into natural English.
 ${RULES}`;
-  const j = await askWriter(sys, lines.map((l, i) => `${i + 1}. ${l}`).join('\n'), { signal, onState }), s = tidy(j, lines.length, lang);
-  if (s.scenes.length !== lines.length) throw new Error('lines do not match');
-  s.scenes.forEach((x, i) => { if (/^[\x00-\u024F\u2010-\u2027]+$/.test(lines[i])) x.say = lines[i]; }); return s;
+  try { return await askWriter(sys, en.map((l, i) => `${i + 1}. ${l}`).join('\n'), { signal, onState, check: j => { const s = tidy(j, lines.length); if (s.scenes.length !== lines.length) throw new Err('bad', 'lines do not match'); s.scenes.forEach((x, i) => { if (LATIN.test(en[i])) x.say = en[i]; }); return s; } }); }
+  catch (e) { if (e.code === 'stop') throw e; return linesOnly(en); }
+}
+const LATIN = /^[\x00-\u024F\u2010-\u2027]+$/;
+
+// Captions in Kurdish, Arabic or Russian. The person's own sentence is used when it is already in that language.
+export async function translateCaps(scenes, lang, { own, signal } = {}) {
+  if (!['ku', 'ar', 'ru'].includes(lang)) return; const todo = [];
+  scenes.forEach((s, i) => { if (own && own.length === scenes.length && inLang(own[i], lang)) s.cap = own[i]; else if (!s.cap) todo.push(s); if (s.cap) s.capFor = s.say; });
+  const missed = []; let full = false; const one = async () => { for (let s; (s = todo.shift());) { const say = s.say; try { if (full) throw new Err('quota'); const c = await translate(say, lang, { signal }); if (s.say === say) { s.cap = c; s.capFor = say; } } catch (e) { if (e.code === 'stop') throw e; if (e.code === 'quota') full = true; missed.push(s); } } };
+  await Promise.all([one(), one(), one()]); if (!missed.length) return;
+  const caps = await askWriter(`Translate each numbered sentence into natural ${LANGS[lang]}. Think briefly. Answer with JSON only: {"lines":["...","..."]} with exactly ${missed.length} lines in the same order.`, missed.map((s, i) => `${i + 1}. ${s.say}`).join('\n'), { signal, check: j => { const l = (j.lines || []).map(clean); if (l.length !== missed.length || l.some(x => !x)) throw new Err('bad', 'lines'); return l; } });
+  missed.forEach((s, i) => { s.cap = caps[i]; s.capFor = s.say; });
+}
+
+// Someone typed Kurdish, Arabic or Russian into a scene: keep it as the caption and give the voice English words.
+export async function toVoiceWords(scenes, lang, signal) {
+  await Promise.all(scenes.map(async s => { const from = ['ru', 'ku', 'ar'].find(x => inLang(s.say, x)); if (!from) return; const own = s.say; try { s.say = await translate(own, from, { signal, toEnglish: true }); if (from === lang) { s.cap = own; s.capFor = s.say; } } catch (e) { if (e.code === 'stop') throw e; } }));
 }
 
 export function linesOnly(lines) { return { title: capFirst(lines[0].split(' ').slice(0, 6).join(' ').replace(/[.,!?]+$/, '')), ambience: 'wind', simple: true, scenes: lines.map((l, i) => ({ say: l, cap: '', show: l + ', ' + SHOTS[i % SHOTS.length], motion: '', photo: l.split(' ').filter(w => w.length > 4).slice(-2).join(' ') || 'nature' })) }; }
 
 export async function postText({ title, lines, signal, onState }) {
-  const sys = `You write YouTube Shorts titles and descriptions. Answer with JSON only: {"en":{"title":"...","description":"..."},"ru":{"title":"...","description":"..."},"tags":["..."]}
+  const sys = `You write YouTube Shorts titles and descriptions. Think briefly. Answer with JSON only: {"en":{"title":"...","description":"..."},"ru":{"title":"...","description":"..."},"tags":["..."]}
 Title: under 70 characters, honest, makes people curious, no clickbait lies, no ALL CAPS. Description: 2 short sentences, then 3 hashtags. "ru" is natural Russian, not word-for-word. 8 tags in English.`;
-  const j = await askWriter(sys, `Video: ${title}\n${lines.join(' ')}`, { signal, onState }), t = x => ({ title: String(x && x.title || '').trim(), description: String(x && x.description || '').trim() });
-  const r = { en: t(j.en), ru: t(j.ru), tags: (Array.isArray(j.tags) ? j.tags : []).map(String).slice(0, 12) }; if (!r.en.title) throw new Error('empty'); return r;
+  const t = x => ({ title: String(x && x.title || '').trim(), description: String(x && x.description || '').trim() });
+  return await askWriter(sys, `Video: ${title}\n${lines.join(' ')}`, { signal, onState, check: j => { const r = { en: t(j.en), ru: t(j.ru), tags: (Array.isArray(j.tags) ? j.tags : []).map(String).slice(0, 12) }; if (!r.en.title || !r.ru.title) throw new Err('bad', 'empty'); return r; } });
 }
 
 const BAD = /\b(porn\w*|nude\w*|naked|nsfw|sex(?:y|ual\w*)?|hentai|erotic\w*|onlyfans|strip(?:per|tease)|lingerie|boobs?|blowjob|orgasm|fetish|rape\w*|incest|behead\w*|gore|terroris\w*|suicide|self.?harm)\b|порно|голая|голый|эротик|секс|سكس|إباحي|اباحي|عاري|سێکس|ڕووت/iu;

@@ -56,6 +56,7 @@ const SPACES = {
   sana:  { host: 'https://efficient-large-model-sana-video-2-5.hf.space', api: 'generate' },   // NVIDIA, official: text -> clip
   flux:  { host: 'https://black-forest-labs-flux-1-schnell.hf.space', api: 'infer' },          // Black Forest Labs, official: picture
   hidream: { host: 'https://hidream-ai-hidream-o1-image-dev.hf.space', api: '_generate_wrapped', open: true }, // HiDream, official, runs on their own servers: picture
+  step:  { host: 'https://stepfun-ai-step-3-7-flash-dev.hf.space', api: 'chat_with_step', open: true },         // StepFun, official, runs on their own servers: words
 };
 const cfgCache = new Map();
 export const HF = {
@@ -302,22 +303,70 @@ export async function freePhoto({ words, ratio, signal }) {
 /* ------------------------------------------------------------------ */
 /* Words                                                               */
 /* ------------------------------------------------------------------ */
+const asJSON = t => {
+  t = String(t || ''); const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a < 0 || b <= a) throw new Err('bad', 'no JSON');
+  try { return JSON.parse(t.slice(a, b + 1)); } catch (_) { try { return JSON.parse(t.slice(a, b + 1).replace(/,\s*([}\]])/g, '$1').replace(/[\u0000-\u001f]+/g, ' ')); } catch (_) { throw new Err('bad', 'broken JSON'); } }
+};
+// The better writer: tells a real story, but thinks for about 25 s first.
+async function storyWriter(system, user, check, signal) {
+  let last;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const out = await gradio(SPACES.step, [JSON.stringify([{ role: 'system', content: system }, { role: 'user', content: user }]), 'low', 8000, 0.7], { signal, timeout: 80000, queueMax: 30000 });
+      let o; try { o = JSON.parse(out[0]); } catch (_) { throw new Err('bad', 'unreadable answer'); }
+      if (!o || !o.content) throw new Err('bad', 'empty answer');
+      return check(asJSON(o.content));
+    } catch (e) { last = e instanceof Err ? e : new Err('bad', String(e && e.message || e)); if (last.code !== 'bad') throw last; }
+  }
+  throw last;
+}
+// The quick writer: answers in about 6 s, one turn per 45 s for each internet connection.
 const words = { get next() { return store.get('textnext', 0); }, set next(v) { store.set('textnext', Math.min(v, Date.now() + 90000)); } };
-export async function askWriter(system, user, { signal, onState, tries = 4, json = true } = {}) {
+async function quickWriter(system, user, check, signal, onState, tries = 4) {
   let last = new Err('busy');
   for (let i = 0; i < tries; i++) {
     const wait = words.next - Date.now(); if (wait > 0) { onState && onState({ s: 'wait', until: words.next }); await sleep(wait, signal); }
     onState && onState({ s: 'start' });
     try {
       words.next = Date.now() + 46000;
-      const r = await http('https://text.pollinations.ai/openai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'openai', messages: [{ role: 'system', content: system }, { role: 'user', content: user }], ...(json ? { response_format: { type: 'json_object' } } : {}), seed: Math.floor(Math.random() * 1e6) }) }, 60000, signal);
+      const r = await http('https://text.pollinations.ai/openai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'openai', messages: [{ role: 'system', content: system }, { role: 'user', content: user }], response_format: { type: 'json_object' }, seed: Math.floor(Math.random() * 1e6) }) }, 60000, signal);
       if (!r.ok) { const ra = Math.min(60, Math.max(3, +(r.headers.get('retry-after') || 0) || 10)); words.next = Date.now() + (ra + 1) * 1000; last = new Err('busy', 'writer ' + r.status); continue; }
       const j = await limit(r.json(), 40000, signal), t = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-      if (!t) throw new Err('bad', 'empty answer');
-      if (!json) return t;
-      const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a < 0 || b <= a) throw new Err('bad', 'no JSON');
-      try { return JSON.parse(t.slice(a, b + 1)); } catch (_) { return JSON.parse(t.slice(a, b + 1).replace(/,\s*([}\]])/g, '$1').replace(/[\u0000-\u001f]+/g, ' ')); }
+      return check(asJSON(t));
     } catch (e) { if (e.code === 'stop') throw e; last = e instanceof Err ? e : new Err('bad', String(e.message || e)); if (e.code === 'net') words.next = Date.now() + 4000; }
+  }
+  throw last;
+}
+// Ask the better writer; if it says no or takes too long, the quick one steps in. check() turns an answer into a result or throws.
+export async function askWriter(system, user, { signal, onState, check = x => x } = {}) {
+  if (signal && signal.aborted) throw new Err('stop');
+  const c = new AbortController(), off = () => c.abort(); signal && signal.addEventListener('abort', off, { once: true });
+  const better = storyWriter(system, user, check, c.signal); better.catch(() => {}); onState && onState({ s: 'start' });
+  try {
+    const first = await Promise.race([better.catch(() => null), sleep(34000, c.signal).then(() => null)]); if (first) return first;
+    const quick = quickWriter(system, user, check, c.signal, onState); quick.catch(() => {});
+    return await Promise.race([better.catch(() => quick), sleep(14000, c.signal).then(() => Promise.any([better, quick]))]);
+  } catch (e) { if (signal && signal.aborted) throw new Err('stop'); throw e instanceof Err ? e : new Err('busy', 'no writer is free'); }
+  finally { signal && signal.removeEventListener('abort', off); c.abort(); }
+}
+
+/* ------------------------------------------------------------------ */
+/* Captions in other languages: MyMemory, free, 5000 letters a day      */
+/* ------------------------------------------------------------------ */
+const CODE = { ku: 'ckb', ar: 'ar', ru: 'ru' };
+export const inLang = (t, lang) => lang === 'ru' ? /[\u0400-\u04FF]/.test(t) : lang === 'ku' ? /[ێۆڕڵەڤ]/.test(t) : lang === 'ar' ? /[\u0621-\u064A]/.test(t) && !/[ێۆڕڵەڤپچژگ]/.test(t) : /[a-z]/i.test(t);
+export async function translate(text, lang, { signal, toEnglish = false } = {}) {
+  const code = CODE[lang]; if (!code) throw new Err('bad', 'language');
+  let last;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await http('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text.slice(0, toEnglish ? 240 : 480)) + '&langpair=' + (toEnglish ? code + '|en' : 'en|' + code), {}, 15000, signal);
+      if (!r.ok) throw new Err(r.status === 429 ? 'quota' : 'busy', 'translator ' + r.status);
+      const j = await limit(r.json(), 8000, signal), t = String(j.responseData && j.responseData.translatedText || '').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+      if (/MYMEMORY WARNING/i.test(t) || +j.responseStatus === 429) throw new Err('quota', 'translator limit');
+      if (!t || /INVALID|QUERY LENGTH|PLEASE SELECT/.test(t) || !(toEnglish ? /[a-z]{2}/i.test(t) : lang === 'ku' ? /[\u0600-\u06FF]/.test(t) : inLang(t, lang))) throw new Err('bad', 'no translation');
+      return t;
+    } catch (e) { if (e.code === 'stop' || e.code === 'quota') throw e; last = e; await sleep(900, signal); }
   }
   throw last;
 }
@@ -329,7 +378,7 @@ export class Helper {
   constructor() { this.jobs = new Map(); this.n = 0; this.onProgress = null; this.lastBeat = Date.now(); }
   start() {
     if (this.w) return;
-    this.w = new Worker(new URL('./lib/worker.js?v=2', import.meta.url), { type: 'module' });
+    this.w = new Worker(new URL('./lib/worker.js?v=3', import.meta.url), { type: 'module' });
     this.w.onmessage = e => {
       const m = e.data; this.lastBeat = Date.now();
       if (m.type === 'progress') { this.onProgress && this.onProgress(m); return; }

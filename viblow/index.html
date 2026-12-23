@@ -7,8 +7,8 @@
 <meta name="description" content="Type an idea and get a finished AI video with voice and captions. Free, no account.">
 <meta name="theme-color" content="#d9ebe6">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3CradialGradient id='g' cx='.36' cy='.3' r='.8'%3E%3Cstop offset='0' stop-color='%23ffe08a'/%3E%3Cstop offset='.5' stop-color='%23ff7a26'/%3E%3Cstop offset='1' stop-color='%23c81f5b'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='16' cy='16' r='15' fill='url(%23g)'/%3E%3Cpath d='M13 10.5v11l9-5.5z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="fonts/fonts.css?v=2">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="fonts/fonts.css?v=3">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <header class="top">
@@ -32,6 +32,7 @@
       </div>
       <textarea id="prompt" dir="auto" rows="4" maxlength="2400" aria-label="Your idea" placeholder="For example: a boy finds a map inside an old clock"></textarea>
       <div class="seeds" id="seeds"></div>
+      <p class="fine" id="ownNote" hidden>The voice speaks English. You can also write in Kurdish, Arabic or Russian: Viblow translates it for the voice, and your own words become the captions when you pick that language below.</p>
 
       <fieldset><legend>Shape</legend>
         <div class="row">
@@ -100,6 +101,6 @@
 <dialog id="shelfBox"><form method="dialog"><h2>My videos</h2><p class="fine">The last 12 videos stay in this browser on this computer.</p><ul class="shelf" id="shelf"></ul><div class="acts"><button value="close">Close</button></div></form></dialog>
 
 <noscript><p style="padding:20px">Viblow needs JavaScript. Turn it on and reload the page.</p></noscript>
-<script type="module" src="app.js?v=2"></script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>

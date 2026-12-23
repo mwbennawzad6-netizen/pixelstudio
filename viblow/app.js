@@ -1,9 +1,9 @@
 /* Viblow: runs the whole job and shows it. Every step has a backup, so a job always ends in a finished video. */
-import { Err, sleep, store, HF, Helper, clipMakers, pictureMakers, freePhoto } from './engines.js?v=2';
-import { writeScript, describeLines, simpleScript, linesOnly, splitLines, postText, notForFamilies, PLAN } from './writer.js?v=2';
-import { Stage, saveFilm, mixSound, timeWords, chunkWords, loadFonts, pickMove, SIZES } from './film.js?v=2';
-import { themeFor } from './scenes.js?v=2';
-import { videos, box } from './store.js?v=2';
+import { Err, sleep, store, HF, Helper, clipMakers, pictureMakers, freePhoto } from './engines.js?v=3';
+import { writeScript, describeLines, translateCaps, toVoiceWords, simpleScript, linesOnly, splitLines, postText, notForFamilies, PLAN } from './writer.js?v=3';
+import { Stage, saveFilm, mixSound, timeWords, chunkWords, loadFonts, pickMove, SIZES } from './film.js?v=3';
+import { themeFor } from './scenes.js?v=3';
+import { videos, box } from './store.js?v=3';
 
 const $ = s => document.querySelector(s), body = document.body;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids) if (k != null) e.append(k); return e; };
@@ -30,7 +30,7 @@ const form = $('#idea'), val = n => (form.querySelector(`[name=${n}]:checked`) |
 { const p = store.get('prefs', {}); for (const n of ['ratio', 'seconds', 'look']) { const r = p[n] && form.querySelector(`[name=${n}][value="${p[n]}"]`); if (r) r.checked = true; } for (const n of ['voice', 'lang', 'nature']) if (p[n] && [...$('#' + n).options].some(o => o.value === p[n])) $('#' + n).value = p[n]; }
 const readOpts = () => ({ mode: val('mode'), ratio: val('ratio'), seconds: +val('seconds'), look: val('look'), voice: $('#voice').value, lang: $('#lang').value, nature: $('#nature').value });
 form.addEventListener('change', () => { const { mode, ...p } = readOpts(); store.set('prefs', p); syncForm(); });
-function syncForm() { const own = val('mode') === 'own'; $('#lenField').hidden = own; $('#seeds').hidden = own; $('#prompt').placeholder = own ? 'Write or paste your words here. Each sentence becomes one scene.' : 'For example: a boy finds a map inside an old clock'; $('#prompt').rows = own ? 7 : 4; if (!job) setShape(val('ratio')); }
+function syncForm() { const own = val('mode') === 'own'; $('#lenField').hidden = own; $('#seeds').hidden = own; $('#ownNote').hidden = !own; $('#prompt').placeholder = own ? 'Write or paste your words here. Each sentence becomes one scene.' : 'For example: a boy finds a map inside an old clock'; $('#prompt').rows = own ? 7 : 4; if (!job) setShape(val('ratio')); }
 
 /* ---------- live demo in the glass ---------- */
 let demo = null, demoOn = true, demoTurn = 0;
@@ -62,11 +62,12 @@ async function start(opts, text) {
   stop.signal.addEventListener('abort', () => j.hurry.abort(), { once: true }); demoOn = false; body.classList.add('working'); showWork(); keepAwake(true); setP(.02);
   try {
     const voiceOn = opts.voice !== 'none'; if (voiceOn) warmVoice(j);
+    const creep = setInterval(() => { if (job !== j || j.done.has('write') || stop.signal.aborted) return clearInterval(creep); setP(Math.min(.095, j.p + .0022)); }, 1000);
     // 1. words
     let plan = null; const lines = opts.mode === 'own' ? splitLines(text) : null;
-    try { plan = lines ? await describeLines({ lines, lang: opts.lang, signal: j.hurry.signal, onState: s => tell(j, 'write', s) }) : await writeScript({ idea: text, seconds: opts.seconds, lang: opts.lang, signal: j.hurry.signal, onState: s => tell(j, 'write', s) }); }
+    try { plan = lines ? await describeLines({ lines, signal: j.hurry.signal, onState: s => tell(j, 'write', s) }) : await writeScript({ idea: text, seconds: opts.seconds, signal: j.hurry.signal, onState: s => tell(j, 'write', s) }); j.simple = !!plan.simple; }
     catch (e) { if (stop.signal.aborted) throw new Err('stop'); const long = splitLines(text); plan = lines ? linesOnly(lines) : long.length > 2 ? linesOnly(long.slice(0, PLAN[opts.seconds].n + 2)) : simpleScript(text, PLAN[opts.seconds].n); j.simple = true; if (j.hurry.signal.aborted) j.hurry = again(j); }
-    j.title = plan.title; j.ambience = plan.ambience; j.scenes = plan.scenes.map((s, i) => addScene(j, s, i)); mark(j, 'write'); setP(.1); drawScenes(j);
+    j.title = plan.title; j.ambience = plan.ambience; j.scenes = plan.scenes.map((s, i) => addScene(j, s, i)); captions(j, lines); mark(j, 'write'); setP(.1); drawScenes(j);
     // 2. voice and scenes at the same time
     j.step = 'make'; steps(j); await Promise.all([voiceOn ? speakAll(j) : (mark(j, 'voice'), 0), makeVisuals(j)]); if (stop.signal.aborted) throw new Err('stop');
     // 3. film
@@ -74,6 +75,7 @@ async function start(opts, text) {
   } catch (e) { if (e.code === 'stop' || stop.signal.aborted) return; console.error(e); fail(j, e); }
   finally { if (job === j) keepAwake(false); }
 }
+function captions(j, own) { j.capsJob = translateCaps(j.scenes, j.opts.lang, { own, signal: j.stop.signal }).then(() => { if (j.result && !/TEXTAREA/.test((document.activeElement || {}).tagName)) drawScenes(j); }, () => {}); }
 const again = j => { const c = new AbortController(); j.stop.signal.addEventListener('abort', () => c.abort(), { once: true }); return c; };
 
 /* voice */
@@ -85,7 +87,7 @@ function trimVoice(a, rate) { // cut the silence at both ends, even out the loud
   let pk = 0; for (let i = 0; i < a.length; i += 2) { const v = Math.abs(a[i]); if (v > pk) pk = v; } if (pk < .003) throw new Err('bad', 'silent'); const th = pk * .02; let s = 0, e = a.length - 1; while (s < e && Math.abs(a[s]) < th) s++; while (e > s && Math.abs(a[e]) < th) e--; s = Math.max(0, s - Math.round(rate * .03)); e = Math.min(a.length, e + Math.round(rate * .09)); const o = a.slice(s, e), k = .86 / pk, f = Math.round(rate * .012); for (let i = 0; i < o.length; i++) o[i] *= k * Math.min(1, i / f, (o.length - i) / f); return o;
 }
 async function speakOne(j, s) {
-  const text = s.say.replace(/&/g, ' and ').replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim(); let last;
+  const text = s.say.replace(/&/g, ' and ').replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim(); let last; if (!/[a-z]{2}/i.test(text)) throw new Err('bad', 'not English');
   for (let i = 0; i < 2; i++) { try { const r = await voiceHelper.ask('voice.say', { text, voice: j.opts.voice, speed: 1.04 }, { idle: 150000, signal: j.stop.signal }); s.audio = trimVoice(r.audio, r.rate); s.rate = r.rate; s.spoken = s.say + '|' + j.opts.voice; return; } catch (e) { if (e.code === 'stop') throw e; last = e; } } throw last;
 }
 async function speakAll(j) {
@@ -115,8 +117,9 @@ async function makeVisuals(j) {
       try { const raw = await m.run({ prompt: picPrompt(j, s), ratio: j.opts.ratio, seed: s.seed, signal: off.signal, onState: st => say(s, id)({ ...st, at }) }), p = await shrink(raw); if (!s.picture) { s.picture = p; if (!s.clip) s.by = id; got(j, s); } bad = 0; }
       catch (e) { if (e.code === 'stop') return; if (e.code === 'quota' || e.code === 'down' || ++bad >= strikes) { dead.add(id); return; } await sleep(1500 * bad, off.signal).catch(() => {}); } finally { s.claims.delete(id); }
     } };
-  const lanes = navigator.onLine === false ? [] : [lane('hidream', 3), sleep(2500, off.signal).then(() => lane('hidream', 3), () => {}), lane('pollinations', 2), clips.then(() => HF.token && !HF.blocked ? lane('flux', 2) : 0), sleep(60000, off.signal).then(() => lane('horde', 1), () => {})];
-  const watch = setInterval(() => { if (job === j) { bump(j); steps(j); } }, 1000);
+  const later = async () => { try { while (!over() && !dead.has('hidream') && Date.now() - t0 < 75000) await sleep(1000, off.signal); } catch (_) {} return over() ? 0 : lane('pollinations', 2); }; // smaller pictures, so it only joins when needed
+  const lanes = navigator.onLine === false ? [] : [lane('hidream', 3), sleep(2500, off.signal).then(() => lane('hidream', 3), () => {}), later(), clips.then(() => HF.token && !HF.blocked ? lane('flux', 2) : 0), sleep(60000, off.signal).then(() => lane('horde', 1), () => {})];
+  const watch = setInterval(() => { if (job !== j) return; for (const s of S) for (const [who, st] of s.claims) if (st.s === 'wait' && !has(s)) { s.state = describe(who, st); const t = document.querySelector(`#c${s.id} .tag`); if (t) t.textContent = s.state; } bump(j); steps(j); }, 1000);
   try { if (lanes.length) await Promise.race([Promise.allSettled(lanes.slice(0, 3)).then(() => Promise.allSettled(lanes)), (async () => { while (!over()) await sleep(500); })()]); if (HF.token && !off.signal.aborted) await clips; else if (!off.signal.aborted) { const f = S.find(s => s.claims.has('clip')); if (f) await Promise.race([clips, sleep(25000)]); } } catch (_) {} finally { clearInterval(watch); clearTimeout(timer); kill(); }
   if (j.stop.signal.aborted) throw new Err('stop'); await fillGaps(j); mark(j, 'make');
 }
@@ -133,7 +136,7 @@ function deepen(j, s) { // 3D depth for the camera move; a nice extra, never req
 
 /* film */
 async function finish(j) {
-  const S = j.scenes, { opts } = j; j.step = 'film'; steps(j); setP(Math.max(j.p, .84)); await Promise.race([Promise.allSettled(S.map(s => s.depthJob)), sleep(45000)]); if (j.stop.signal.aborted) throw new Err('stop');
+  const S = j.scenes, { opts } = j; j.step = 'film'; steps(j); setP(Math.max(j.p, .84)); await Promise.race([Promise.allSettled([j.capsJob, ...S.map(s => s.depthJob)]), sleep(60000)]); if (j.stop.signal.aborted) throw new Err('stop');
   const LEAD = .16; let at = 0, lastPaint = ''; const seenPaint = new Set(), day = ['night', 'dawn', 'day', 'sunset'], themeOf = s => { const t = themeFor(`${s.show} ${s.photo}`, s.seed); if (!has(s)) { for (let k = 0; k < 4 && seenPaint.has(t.kind + t.mood); k++) t.mood = day[(day.indexOf(t.mood) + 1) % 4]; if (t.kind + t.mood === lastPaint) t.mood = day[(day.indexOf(t.mood) + 1) % 4]; lastPaint = t.kind + t.mood; seenPaint.add(lastPaint); } return t; };
   const voices = [], cuts = [], list = S.map((s, i) => {
     const spoken = !j.noVoice && s.audio, len = spoken ? s.audio.length / s.rate : clamp(guess(s) + .5, 2.6, 8), dur = LEAD + len + (i === S.length - 1 ? .95 : .34), text = opts.lang === 'off' ? '' : (opts.lang !== 'en' && s.cap) || s.say; if (spoken) voices.push({ at: at + LEAD, audio: s.audio, rate: s.rate }); if (i) cuts.push(at); at += dur;
@@ -148,7 +151,7 @@ async function finish(j) {
 const STEPS = [['write', 'Write the words'], ['voice', 'Say the words'], ['make', 'Make the scenes'], ['film', 'Put the film together']];
 const wait = u => Math.max(1, Math.ceil((u - Date.now()) / 1000));
 function describe(who, st) { const what = who === 'clip' ? 'AI clip' : 'AI picture'; if (st.s === 'queue') return `${what}: in line at a free server`; if (st.s === 'wait') return `${what}: next free turn in ${wait(st.until)} s`; if (st.s === 'work') return `${what}: ${Math.round(st.p * 100)}%`; return `Making an ${what}`; }
-function tell(j, k, st) { j.said = st.s === 'wait' ? `The free writer is busy. Trying again in ${wait(st.until)} s.` : 'Thinking about your idea.'; steps(j); }
+function tell(j, k, st) { clearInterval(j.tellTick); j.said = j.opts.mode === 'own' ? 'Planning a picture for each sentence.' : 'Writing your story. This takes about half a minute.'; if (st.s === 'wait') { const show = () => { if (job !== j || j.done.has('write')) return clearInterval(j.tellTick); j.said = `The free writer takes one idea at a time. Your turn is in ${wait(st.until)} s.`; steps(j); }; show(); j.tellTick = setInterval(show, 1000); return; } steps(j); }
 function mark(j, k) { j.done.add(k); if (job === j) { bump(j); steps(j); } }
 function setP(p) { if (!job) return; job.p = Math.max(job.p, Math.min(1, p)); $('#blow').style.setProperty('--p', job.p.toFixed(3)); $('#pct').textContent = Math.round(job.p * 100) + '%'; }
 function bump(j) { if (job !== j || !j.scenes.length || j.step === 'film') return; const n = j.scenes.length, v = j.noVoice || j.done.has('voice') ? 1 : j.scenes.filter(s => s.audio).length / n, k = j.done.has('make') ? 1 : j.scenes.filter(has).length / n; setP(.1 + .18 * v + .56 * k); }
@@ -164,7 +167,8 @@ function card(j, s) {
   const li = el('li', { id: 'c' + s.id }), tag = s.state || (has(s) || s.by ? NAMES[s.by] || '' : 'Waiting for its turn');
   if (!j.result) { li.append(thumb(s), el('div', {}, el('p', { textContent: s.say, dir: 'auto' }), el('p', { className: 'tag', textContent: tag }))); return li; }
   const ta = el('textarea', { value: s.say, dir: 'auto', rows: 2, oninput: () => { s.say = ta.value; dirty(j); } }); ta.setAttribute('aria-label', `Words of scene ${s.i + 1}`);
-  li.append(thumb(s), el('div', {}, ta, el('p', { className: 'tag', textContent: tag }), el('div', { className: 'acts' }, el('button', { type: 'button', textContent: 'New picture', disabled: !!s.state, onclick: () => redo(j, s) }), j.scenes.length > 1 ? el('button', { type: 'button', textContent: 'Remove', disabled: !!s.state, onclick: () => { j.scenes = j.scenes.filter(x => x !== s); j.scenes.forEach((x, i) => x.i = i); drawScenes(j); dirty(j); } }) : null))); return li;
+  let cap = null; if (['ku', 'ar', 'ru'].includes(j.opts.lang)) { cap = el('textarea', { value: s.cap || '', dir: 'auto', rows: 2, className: 'cap', placeholder: 'Caption', oninput: () => { s.cap = cap.value; s.capFor = s.say; dirty(j); } }); cap.setAttribute('aria-label', `Caption of scene ${s.i + 1}`); }
+  li.append(thumb(s), el('div', {}, ta, cap, el('p', { className: 'tag', textContent: tag }), el('div', { className: 'acts' }, el('button', { type: 'button', textContent: 'New picture', disabled: !!s.state, onclick: () => redo(j, s) }), j.scenes.length > 1 ? el('button', { type: 'button', textContent: 'Remove', disabled: !!s.state, onclick: () => { j.scenes = j.scenes.filter(x => x !== s); j.scenes.forEach((x, i) => x.i = i); drawScenes(j); dirty(j); } }) : null))); return li;
 }
 function cardOf(j, s) { if (job !== j) return; const o = document.getElementById('c' + s.id); if (o) { const a = document.activeElement; if (j.result && o.contains(a) && a.tagName === 'TEXTAREA') { const t = o.querySelector('.tag'); if (t) t.textContent = s.state || NAMES[s.by] || ''; return; } o.replaceWith(card(j, s)); } }
 function drawScenes(j) { if (job === j) $('#scenes').replaceChildren(...j.scenes.map(s => card(j, s))); }
@@ -181,7 +185,8 @@ async function redo(j, s) {
 }
 async function update(j) {
   j.stop = new AbortController(); j.result = null; j.step = 'make'; j.p = .3; j.done = new Set(['write', 'make']); body.classList.add('working'); keepAwake(true); $('#final').pause(); $('#final').hidden = true; $('#blow').hidden = false; $('#steps').hidden = false; $('#post').hidden = true; $('#workTitle').textContent = 'Updating your video'; $('#acts').replaceChildren(el('button', { type: 'button', textContent: 'Stop', onclick: () => { j.stop.abort(); home(); } })); drawScenes(j); steps(j); setP(.3);
-  try { if (j.opts.voice !== 'none') { const todo = j.scenes.filter(s => !s.audio || s.spoken !== s.say + '|' + j.opts.voice); for (const s of todo) { s.audio = null; if (j.opts.lang !== 'en') s.cap = ''; } if (todo.length) { warmVoice(j); j.noVoice = !(await j.voiceReady); if (!j.noVoice) for (const s of todo) { j.voiceNow = `Scene ${s.i + 1}`; steps(j); await speakOne(j, s).catch(e => { if (e.code === 'stop') throw e; }); } if (!j.scenes.some(s => s.audio)) j.noVoice = true; } } mark(j, 'voice'); await finish(j); }
+  try { await toVoiceWords(j.scenes, j.opts.lang, j.stop.signal); for (const s of j.scenes) if (s.capFor !== s.say) s.cap = ''; captions(j);
+    if (j.opts.voice !== 'none') { const todo = j.scenes.filter(s => !s.audio || s.spoken !== s.say + '|' + j.opts.voice); for (const s of todo) s.audio = null; if (todo.length) { warmVoice(j); j.noVoice = !(await j.voiceReady); if (!j.noVoice) for (const s of todo) { j.voiceNow = `Scene ${s.i + 1}`; steps(j); await speakOne(j, s).catch(e => { if (e.code === 'stop') throw e; }); } if (!j.scenes.some(s => s.audio)) j.noVoice = true; } } mark(j, 'voice'); await finish(j); }
   catch (e) { if (e.code === 'stop' || j.stop.signal.aborted) return; console.error(e); fail(j, e); } finally { if (job === j) keepAwake(false); }
 }
 function fail(j, e) { if (job !== j) return; body.classList.remove('working'); $('#workTitle').textContent = 'This browser could not save the video'; $('#workNote').textContent = /cannot save video/.test(e.message || '') ? e.message : 'Your scenes are still here. Close other tabs and press Try again, or open Viblow in Chrome, Edge or Brave.'; $('#acts').replaceChildren(el('button', { type: 'button', className: 'go', textContent: 'Try again', onclick: () => j.scenes.length ? update(j) : start(j.opts, j.text) }), el('button', { type: 'button', textContent: 'New video', onclick: home })); }
