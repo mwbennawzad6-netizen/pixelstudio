@@ -11,7 +11,7 @@ Free creative tools that run in your web browser.
 
 Works best in Google Chrome, Microsoft Edge or Brave.
 
-In PixelStudio and ClipStudio your photos and videos never leave your device. Viblow sends your idea and scene descriptions to free AI services (Pollinations, Hugging Face, HiDream, AI Horde) because they make the words, pictures and clips. The voice, the captions and the finished video are made on your own computer.
+In PixelStudio and ClipStudio your photos and videos never leave your device. Viblow sends your idea, the script and the scene descriptions to free online services (StepFun, Pollinations, HiDream, Hugging Face, AI Horde, and MyMemory for translations) because they make the words, pictures and clips. The voice, the captions and the finished video are made on your own computer.
 
 ## How Viblow keeps going
 
@@ -19,10 +19,11 @@ Every step has a backup, so a busy free server never stops a video.
 
 | Step | First choice | If that is busy |
 | --- | --- | --- |
-| Words | Pollinations text AI | tries again, then a simple built-in writer |
+| Words | StepFun writer (about 25 seconds) | Pollinations text AI, then a simple built-in writer |
+| Kurdish, Arabic, Russian captions | MyMemory translator | the AI writer translates, then English captions |
 | Voice | Kokoro, on your computer | captions only, with a button to try again |
 | Moving clips | LTX-2.3, then Wan 2.2 (free, a few each day) | AI pictures with a 3D camera move |
-| Pictures | HiDream and Pollinations together | AI Horde, free photos, another angle of a finished picture, a scene drawn by the browser |
+| Pictures | HiDream (large and sharp) | Pollinations, AI Horde, free photos, another angle of a finished picture, a scene drawn by the browser |
 | Saving | MP4 in Full HD | 720p, then screen recording |
 
 ## For whoever edits the code

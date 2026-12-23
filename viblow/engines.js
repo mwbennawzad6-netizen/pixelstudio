@@ -379,7 +379,7 @@ export class Helper {
   constructor() { this.jobs = new Map(); this.n = 0; this.onProgress = null; this.lastBeat = Date.now(); }
   start() {
     if (this.w) return;
-    this.w = new Worker(new URL('./lib/worker.js?v=4', import.meta.url), { type: 'module' });
+    this.w = new Worker(new URL('./lib/worker.js?v=5', import.meta.url), { type: 'module' });
     this.w.onmessage = e => {
       const m = e.data; this.lastBeat = Date.now();
       if (m.type === 'progress') { this.onProgress && this.onProgress(m); return; }

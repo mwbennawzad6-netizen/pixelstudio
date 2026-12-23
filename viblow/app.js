@@ -1,9 +1,9 @@
 /* Viblow: runs the whole job and shows it. Every step has a backup, so a job always ends in a finished video. */
-import { Err, sleep, store, HF, Helper, clipMakers, pictureMakers, freePhoto } from './engines.js?v=4';
-import { writeScript, describeLines, translateCaps, toVoiceWords, simpleScript, linesOnly, splitLines, postText, notForFamilies, PLAN } from './writer.js?v=4';
-import { Stage, saveFilm, mixSound, timeWords, chunkWords, loadFonts, pickMove, SIZES } from './film.js?v=4';
-import { themeFor } from './scenes.js?v=4';
-import { videos, box } from './store.js?v=4';
+import { Err, sleep, store, HF, Helper, clipMakers, pictureMakers, freePhoto } from './engines.js?v=5';
+import { writeScript, describeLines, translateCaps, toVoiceWords, simpleScript, linesOnly, splitLines, postText, notForFamilies, PLAN } from './writer.js?v=5';
+import { Stage, saveFilm, mixSound, timeWords, chunkWords, loadFonts, pickMove, SIZES } from './film.js?v=5';
+import { themeFor } from './scenes.js?v=5';
+import { videos, box } from './store.js?v=5';
 
 const $ = s => document.querySelector(s), body = document.body;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids) if (k != null) e.append(k); return e; };
@@ -111,7 +111,7 @@ async function makeVisuals(j) {
     } }
   })();
   const pick = who => { // last scenes first, so pictures and clips meet in the middle
-    const open = need().filter(s => !s.claims.has(who)).reverse(); return open.find(s => !s.claims.size) || open.sort((a, b) => a.claims.size - b.claims.size).find(s => [...s.claims.values()].every(c => Date.now() - (c.at || t0) > 40000)) || null;
+    const open = need().filter(s => !s.claims.has(who)).reverse(); return open.find(s => !s.claims.size) || open.sort((a, b) => a.claims.size - b.claims.size).find(s => old(s, 60000)) || null;
   };
   const lane = async (id, strikes) => { const m = pictureMakers[id]; let bad = 0;
     while (!over() && !dead.has(id)) {
@@ -119,7 +119,9 @@ async function makeVisuals(j) {
       try { const raw = await m.run({ prompt: picPrompt(j, s), ratio: j.opts.ratio, seed: s.seed, signal: off.signal, onState: st => say(s, id)({ ...st, at }) }), p = await shrink(raw); if (!s.picture) { s.picture = p; if (!s.clip) s.by = id; got(j, s); } bad = 0; }
       catch (e) { if (e.code === 'stop') return; if (e.code === 'quota' || e.code === 'down' || ++bad >= strikes) { dead.add(id); return; } await sleep(1500 * bad, off.signal).catch(() => {}); } finally { s.claims.delete(id); }
     } };
-  const later = async () => { try { while (!over() && !dead.has('hidream') && Date.now() - t0 < 75000) await sleep(1000, off.signal); } catch (_) {} return over() ? 0 : lane('pollinations', 2); }; // smaller pictures, so it only joins when needed
+  const old = (s, ms) => [...s.claims.values()].every(c => Date.now() - (c.at || t0) > ms);
+  const later = async () => { // smaller pictures, so it only joins when the sharp maker is off, or when scenes are left that nobody is making after 75 s
+    try { while (!over() && !dead.has('hidream') && (Date.now() - t0 < 75000 || !need().some(s => old(s, 80000)))) await sleep(1000, off.signal); } catch (_) {} return over() ? 0 : lane('pollinations', 2); };
   const lanes = navigator.onLine === false ? [] : [lane('hidream', 3), sleep(2500, off.signal).then(() => lane('hidream', 3), () => {}), later(), clips.then(() => HF.token && !HF.blocked ? lane('flux', 2) : 0), sleep(60000, off.signal).then(() => lane('horde', 1), () => {})];
   const watch = setInterval(() => { if (job !== j) return; for (const s of S) for (const [who, st] of s.claims) if (st.s === 'wait' && !has(s)) { s.state = describe(who, st); const t = document.querySelector(`#c${s.id} .tag`); if (t) t.textContent = s.state; } bump(j); steps(j); }, 1000);
   try { if (lanes.length) await Promise.race([Promise.allSettled(lanes.slice(0, 3)).then(() => Promise.allSettled(lanes)), (async () => { while (!over()) await sleep(500); })()]); if (!off.signal.aborted) { j.extra = true; await Promise.race([clips, sleep(HF.token ? 300000 : 100000, off.signal)]); } } catch (_) {} finally { clearInterval(watch); clearTimeout(timer); kill(); }
