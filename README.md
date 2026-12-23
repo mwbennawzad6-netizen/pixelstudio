@@ -26,9 +26,21 @@ Every step has a backup, so a busy free server never stops a video.
 | Pictures | HiDream (large and sharp) | Pollinations, AI Horde, free photos, another angle of a finished picture, a scene drawn by the browser |
 | Saving | MP4 in Full HD | 720p, then screen recording |
 
+## Copyright, privacy and protection
+
+© 2026 mwbennawzad6-netizen. All rights reserved: this is **not** an open-source project. See [LICENSE](LICENSE), the [Terms of Use](https://mwbennawzad6-netizen.github.io/pixelstudio/terms/) and the [Privacy Policy](https://mwbennawzad6-netizen.github.io/pixelstudio/privacy/). Parts made by other people keep their own licences, listed in [site/licenses](site/licenses/README.txt).
+
+How the site protects itself:
+
+- **Only its own code runs.** Every page has a Content-Security-Policy that allows scripts from this site only: no inline scripts, no scripts from other sites. A new outside service has to be added to `connect-src` in `bubblereel/index.html`, and to the Privacy Policy.
+- **Copies don't work.** `site/guard.js` and the start of each `app.js` (also `bubblereel/film.js`) check the address of the page. If the site moves to a new address, change it in all of these places.
+- **No framing.** The pages refuse to run inside other people's websites.
+- **Project files are not trusted.** The photo editor checks every value in a project file before using it.
+- **Nothing from Google or a CDN.** Fonts and the PDF tool are kept in `site/`.
+
 ## For whoever edits the code
 
-`bubblereel/` has no build step. `app.js` runs the job, `engines.js` talks to the free services, `writer.js` makes the script, `film.js` draws and saves the video, `scenes.js` paints the backup scenes, `store.js` keeps finished videos in the browser. After changing a file, raise the `?v=` number where it is loaded.
+`bubblereel/` has no build step. `app.js` runs the job, `engines.js` talks to the free services, `writer.js` makes the script, `film.js` draws and saves the video, `scenes.js` paints the backup scenes, `store.js` keeps finished videos in the browser. After changing a file, raise the `?v=` number where it is loaded. The photo editor is `index.html` + `app.js`, the video editor is `video/index.html` + `video/app.js`.
 
 Only `lib/worker.js` (voice and depth) is bundled, from `src/worker.js`:
 

@@ -1,10 +1,12 @@
+/* © 2026 mwbennawzad6-netizen. All rights reserved. Do not copy: see https://mwbennawzad6-netizen.github.io/pixelstudio/terms/ */
 /* Bubblereel: runs the whole job and shows it. Every step has a backup, so a job always ends in a finished video. */
-import { Err, sleep, store, HF, Helper, clipMakers, pictureMakers, freePhoto } from './engines.js?v=8';
-import { writeScript, describeLines, translateCaps, toVoiceWords, simpleScript, linesOnly, splitLines, postText, notForFamilies, PLAN } from './writer.js?v=8';
-import { Stage, saveFilm, mixSound, timeWords, chunkWords, loadFonts, pickMove, SIZES } from './film.js?v=8';
-import { themeFor } from './scenes.js?v=8';
-import { videos, box } from './store.js?v=8';
+import { Err, sleep, store, HF, Helper, clipMakers, pictureMakers, freePhoto } from './engines.js?v=9';
+import { writeScript, describeLines, translateCaps, toVoiceWords, simpleScript, linesOnly, splitLines, postText, notForFamilies, PLAN } from './writer.js?v=9';
+import { Stage, saveFilm, mixSound, timeWords, chunkWords, loadFonts, pickMove, SIZES } from './film.js?v=9';
+import { themeFor } from './scenes.js?v=9';
+import { videos, box } from './store.js?v=9';
 
+{ let k = 7; for (const c of location.hostname) k = (k * 31 + c.charCodeAt(0)) >>> 0; if (window.__blocked || k !== 1149542384 && !/^(localhost|127\.0\.0\.1)$|\.translate\.goog$/.test(location.hostname)) throw new Error('This page only works at https://mwbennawzad6-netizen.github.io/pixelstudio/'); }
 const $ = s => document.querySelector(s), body = document.body;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids) if (k != null) e.append(k); return e; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));

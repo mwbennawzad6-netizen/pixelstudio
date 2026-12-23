@@ -1,5 +1,5 @@
 /* Bubblereel film: turns scenes + voice into one MP4, entirely inside the browser. */
-import { buildPainting, paint, drawAir, rng } from './scenes.js?v=8';
+import { buildPainting, paint, drawAir, rng } from './scenes.js?v=9';
 
 let MB = null; const bunny = async () => MB || (MB = await import('./lib/mediabunny.min.js'));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -183,7 +183,9 @@ async function record(film, scale, { onProgress, signal }) {
     await st.draw(0); const over = new Promise(r => mr.onstop = r); mr.start(500); src && src.start(); const t0 = performance.now(); for (;;) { const T = (performance.now() - t0) / 1000; if (T >= st.dur || (signal && signal.aborted)) break; await st.draw(T); onProgress && onProgress(T / st.dur, st.cv); await new Promise(r => setTimeout(r, 12)); } mr.stop(); await over; if (signal && signal.aborted) throw Object.assign(new Error('stop'), { code: 'stop' }); const t = (mr.mimeType || type || 'video/webm').split(';')[0]; return { blob: new Blob(parts, { type: t }), w: st.W, h: st.H, dur: st.dur, ext: t.includes('mp4') ? 'mp4' : 'webm' };
   } finally { st.close(); ac.close().catch(() => {}); }
 }
+const seal = () => { let h = 5381; for (const c of location.hostname) h = (Math.imul(h, 33) ^ c.charCodeAt(0)) >>> 0; return h === 3962527758 || /^(localhost|127\.0\.0\.1)$|\.translate\.goog$/.test(location.hostname); };
 export async function saveFilm(film, opts) {
+  if (!seal()) throw new Error('cannot save video here');
   const plans = film.hd === false ? [[encode, 2 / 3, false], [encode, 2 / 3, true], [record, 2 / 3]] : [[encode, 1, false], [encode, 2 / 3, false], [encode, 2 / 3, true], [record, 2 / 3]]; let last;
   for (const [fn, scale, soft] of plans) { try { return await fn(film, scale, { ...opts, soft }); } catch (e) { if (e.code === 'stop') throw e; last = e; console.warn('Bubblereel: save plan failed, trying the next one.', e.message || e); } }
   throw last;

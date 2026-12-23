@@ -237,7 +237,7 @@ async function hidreamPicture({ prompt, ratio, seed, signal, onState }) {
 const poll = { get next() { return store.get('pollnext', 0); }, set next(v) { store.set('pollnext', Math.min(v, Date.now() + 90000)); } };
 async function pollinationsPicture({ prompt, ratio, seed, signal, onState }) {
   const [w, h] = { '9:16': [576, 1024], '16:9': [1024, 576], '1:1': [768, 768] }[ratio]; let fails = 0;
-  const url = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt.slice(0, 900)) + `?width=${w}&height=${h}&seed=${seed}&safe=true`;
+  const url = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt.slice(0, 900)) + `?width=${w}&height=${h}&seed=${seed}&safe=true&private=true`;
   for (;;) {
     const wait = poll.next - Date.now();
     if (wait > 0) { onState && onState({ s: 'wait', until: poll.next }); await sleep(Math.min(wait, 90000), signal); }
@@ -329,7 +329,7 @@ async function quickWriter(system, user, check, signal, onState, tries = 4) {
     onState && onState({ s: 'start' });
     try {
       words.next = Date.now() + 46000;
-      const r = await http('https://text.pollinations.ai/openai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'openai', messages: [{ role: 'system', content: system }, { role: 'user', content: user }], response_format: { type: 'json_object' }, seed: Math.floor(Math.random() * 1e6) }) }, 60000, signal);
+      const r = await http('https://text.pollinations.ai/openai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'openai', messages: [{ role: 'system', content: system }, { role: 'user', content: user }], response_format: { type: 'json_object' }, private: true, seed: Math.floor(Math.random() * 1e6) }) }, 60000, signal);
       if (!r.ok) { const ra = Math.min(60, Math.max(3, +(r.headers.get('retry-after') || 0) || 10)); words.next = Date.now() + (ra + 1) * 1000; last = new Err('busy', 'writer ' + r.status); continue; }
       const j = await limit(r.json(), 40000, signal), t = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
       return check(asJSON(t));
@@ -380,7 +380,7 @@ export class Helper {
   constructor() { this.jobs = new Map(); this.n = 0; this.onProgress = null; this.lastBeat = Date.now(); }
   start() {
     if (this.w) return;
-    this.w = new Worker(new URL('./lib/worker.js?v=8', import.meta.url), { type: 'module' });
+    this.w = new Worker(new URL('./lib/worker.js?v=9', import.meta.url), { type: 'module' });
     this.w.onmessage = e => {
       const m = e.data; this.lastBeat = Date.now();
       if (m.type === 'progress') { this.onProgress && this.onProgress(m); return; }

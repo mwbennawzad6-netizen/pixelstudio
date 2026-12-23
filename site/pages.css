@@ -1,0 +1,28 @@
+/* Privacy and Terms pages. Same room as the AI video maker, set for quiet reading. */
+:root{--room:#d9ebe6;--pane:#f4faf8;--ink:#0d2f2b;--soft:#3f645e;--line:#a9cbc3;--cobalt:#2343c4}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--room);color:var(--ink);font:400 1.0625rem/1.62 "Rubik",system-ui,sans-serif}
+.top{display:flex;flex-wrap:wrap;gap:4px 22px;padding:18px clamp(18px,5vw,56px);border-bottom:1.5px solid var(--line)}
+.top a{color:var(--ink);text-decoration:none;font-weight:500;padding:6px 0;border-bottom:2px solid transparent}
+.top a:hover,.top a[aria-current]{border-color:var(--ink)}
+main{max-width:720px;margin:0 auto;padding:clamp(34px,7vw,72px) 20px 40px}
+h1,h2{font-family:"Unbounded","Rubik",sans-serif;letter-spacing:-.02em;text-wrap:balance}
+h1{font-weight:800;font-size:clamp(2rem,1.3rem + 3vw,3rem);line-height:1.1;margin:0 0 10px}
+h2{font-weight:600;font-size:1.3rem;line-height:1.3;margin:46px 0 10px}
+p{margin:0 0 14px}ul{margin:0 0 14px;padding-left:22px}li{margin:0 0 8px}
+.date{color:var(--soft);margin-bottom:26px}
+.short{background:var(--pane);border-radius:22px 22px 22px 6px;padding:22px 24px 14px;margin-bottom:26px}
+.short li::marker{color:var(--cobalt)}
+a{color:var(--cobalt);text-underline-offset:3px}
+a:focus-visible{outline:3px solid var(--cobalt);outline-offset:3px;border-radius:4px}
+table{width:100%;border-collapse:collapse;margin:6px 0 20px}
+th,td{text-align:left;vertical-align:top;padding:12px 14px 12px 0;border-bottom:1.5px solid var(--line)}
+thead th{font-weight:500;color:var(--soft);padding-top:0}tbody th{font-weight:600;width:27%}
+footer{max-width:720px;margin:0 auto;padding:22px 20px 60px;color:var(--soft);border-top:1.5px solid var(--line)}
+@media (max-width:600px){
+  thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  tr,td,tbody th{display:block;width:100%;border:0;padding:0}tr{padding:14px 0;border-bottom:1.5px solid var(--line)}
+  td[data-t]::before{content:attr(data-t) " ";color:var(--soft)}
+}
+@media print{.top,footer a{display:none}body{background:#fff}}
