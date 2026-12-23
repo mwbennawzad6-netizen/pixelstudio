@@ -1,5 +1,5 @@
-/* Viblow film: turns scenes + voice into one MP4, entirely inside the browser. */
-import { buildPainting, paint, drawAir, rng } from './scenes.js?v=7';
+/* Bubblereel film: turns scenes + voice into one MP4, entirely inside the browser. */
+import { buildPainting, paint, drawAir, rng } from './scenes.js?v=8';
 
 let MB = null; const bunny = async () => MB || (MB = await import('./lib/mediabunny.min.js'));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -167,7 +167,7 @@ async function encode(film, scale, { onProgress, signal, soft }) {
     const acodec = !film.sound ? null : (await M.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 160000 })) ? 'aac' : (await M.canEncodeAudio('opus', { numberOfChannels: 2, sampleRate: 48000, bitrate: 128000 })) ? 'opus' : null; if (film.sound && !acodec) throw new Error('no sound encoder here');
     output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
     const vs = new M.CanvasSource(st.cv, { codec: vcodec, bitrate: rate, keyFrameInterval: 2, latencyMode: 'quality', ...how }); output.addVideoTrack(vs, { frameRate: FPS }); let as = null; if (acodec) { as = new M.AudioBufferSource({ codec: acodec, bitrate: acodec === 'aac' ? 160000 : 128000 }); output.addAudioTrack(as); }
-    try { output.setMetadataTags({ title: film.title || 'Viblow video', comment: 'Made with AI in Viblow' }); } catch (_) {}
+    try { output.setMetadataTags({ title: film.title || 'My video', comment: 'Made with AI' }); } catch (_) {}
     await output.start(); const N = Math.max(1, Math.round(st.dur * FPS)); let sent = 0;
     const sendSound = async upto => { if (!as) return; const b = film.sound, sr = b.sampleRate, end = Math.min(b.length, Math.round(upto * sr)); while (sent < end) { const n = Math.min(sr, end - sent), p = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: sr }); for (let ch = 0; ch < 2; ch++) p.copyToChannel(b.getChannelData(ch).subarray(sent, sent + n), ch); await as.add(p); sent += n; } };
     for (let f = 0; f < N; f++) { if (signal && signal.aborted) throw Object.assign(new Error('stop'), { code: 'stop' }); if (f % FPS === 0) await sendSound(f / FPS + 1); await st.draw(f / FPS); await vs.add(f / FPS, 1 / FPS); if (f % 4 === 0) { onProgress && onProgress(f / N, st.cv); await breathe(); } }
@@ -176,7 +176,7 @@ async function encode(film, scale, { onProgress, signal, soft }) {
 }
 // Old browsers: play the film once and record it.
 async function record(film, scale, { onProgress, signal }) {
-  if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) throw new Error('This browser cannot save video. Open Viblow in Chrome, Edge or Brave.');
+  if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) throw new Error('This browser cannot save video. Open Bubblereel in Chrome, Edge or Brave.');
   const st = new Stage(film.ratio, scale), ac = new (window.AudioContext || window.webkitAudioContext)(); try {
     await st.load(film.scenes, FPS); await ac.resume(); const dst = ac.createMediaStreamDestination(), vs = st.cv.captureStream(FPS), src = film.sound ? ac.createBufferSource() : null; if (src) { src.buffer = film.sound; src.connect(dst); }
     const type = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,opus', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || ''; const mr = new MediaRecorder(new MediaStream([...vs.getVideoTracks(), ...dst.stream.getAudioTracks()]), { mimeType: type || undefined, videoBitsPerSecond: 7e6 }), parts = []; mr.ondataavailable = e => e.data && e.data.size && parts.push(e.data);
@@ -185,6 +185,6 @@ async function record(film, scale, { onProgress, signal }) {
 }
 export async function saveFilm(film, opts) {
   const plans = film.hd === false ? [[encode, 2 / 3, false], [encode, 2 / 3, true], [record, 2 / 3]] : [[encode, 1, false], [encode, 2 / 3, false], [encode, 2 / 3, true], [record, 2 / 3]]; let last;
-  for (const [fn, scale, soft] of plans) { try { return await fn(film, scale, { ...opts, soft }); } catch (e) { if (e.code === 'stop') throw e; last = e; console.warn('Viblow: save plan failed, trying the next one.', e.message || e); } }
+  for (const [fn, scale, soft] of plans) { try { return await fn(film, scale, { ...opts, soft }); } catch (e) { if (e.code === 'stop') throw e; last = e; console.warn('Bubblereel: save plan failed, trying the next one.', e.message || e); } }
   throw last;
 }

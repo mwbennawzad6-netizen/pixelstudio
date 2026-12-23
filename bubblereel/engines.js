@@ -1,4 +1,4 @@
-/* Viblow engines: every free AI service Viblow can use, and what to do when one says no.
+/* Bubblereel engines: every free AI service Bubblereel can use, and what to do when one says no.
    Rule: a function here either returns a real result or throws an Err with a code.
    Nothing here ever talks to the person; app.js decides what to show. */
 
@@ -31,8 +31,8 @@ function limit(p, ms, signal) {
   });
 }
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('viblow.' + k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
-  set(k, v) { try { v == null ? localStorage.removeItem('viblow.' + k) : localStorage.setItem('viblow.' + k, JSON.stringify(v)); } catch (_) {} },
+  get(k, d) { try { const v = localStorage.getItem('bubblereel.' + k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
+  set(k, v) { try { v == null ? localStorage.removeItem('bubblereel.' + k) : localStorage.setItem('bubblereel.' + k, JSON.stringify(v)); } catch (_) {} },
 };
 export { store };
 
@@ -257,7 +257,7 @@ async function pollinationsPicture({ prompt, ratio, seed, signal, onState }) {
 
 // AI Horde: volunteers' computers. Often full for visitors without an account, so it only helps when it can.
 async function hordePicture({ prompt, ratio, seed, signal, onState }) {
-  const H = { 'Content-Type': 'application/json', apikey: '0000000000', 'Client-Agent': 'viblow:1:github.com/mwbennawzad6-netizen/pixelstudio' };
+  const H = { 'Content-Type': 'application/json', apikey: '0000000000', 'Client-Agent': 'bubblereel:1:github.com/mwbennawzad6-netizen/pixelstudio' };
   const [w, h] = { '9:16': [576, 1024], '16:9': [1024, 576], '1:1': [768, 768] }[ratio];
   const r = await http('https://aihorde.net/api/v2/generate/async', { method: 'POST', headers: H, body: JSON.stringify({ prompt: prompt.slice(0, 700) + ' ### nude, nsfw, text, watermark, blurry, deformed', params: { width: w, height: h, steps: 20, n: 1, cfg_scale: 5, sampler_name: 'k_euler_a', karras: true, seed: String(seed) }, nsfw: false, censor_nsfw: true, r2: true, slow_workers: true, models: ['AlbedoBase XL (SDXL)', 'Juggernaut XL', 'AlbedoBase XL 3.1'] }) }, 20000, signal);
   if (!r.ok) throw new Err('busy', 'horde ' + r.status);
@@ -308,11 +308,11 @@ const asJSON = t => {
   try { return JSON.parse(t.slice(a, b + 1)); } catch (_) { try { return JSON.parse(t.slice(a, b + 1).replace(/,\s*([}\]])/g, '$1').replace(/[\u0000-\u001f]+/g, ' ')); } catch (_) { throw new Err('bad', 'broken JSON'); } }
 };
 // The better writer: tells a real story, but thinks for about 25 s first.
-async function storyWriter(system, user, check, signal) {
+async function storyWriter(system, user, check, signal, patience) {
   let last;
   for (let i = 0; i < 2; i++) {
     try {
-      const out = await gradio(SPACES.step, [JSON.stringify([{ role: 'system', content: system }, { role: 'user', content: user }]), 'low', 8000, 0.7], { signal, timeout: 80000, queueMax: 30000 });
+      const out = await gradio(SPACES.step, [JSON.stringify([{ role: 'system', content: system }, { role: 'user', content: user }]), 'low', patience > 55000 ? 12000 : 8000, 0.7], { signal, timeout: patience + 45000, queueMax: 30000 });
       let o; try { o = JSON.parse(out[0]); } catch (_) { throw new Err('bad', 'unreadable answer'); }
       if (!o || !o.content) throw new Err('bad', 'empty answer');
       return check(asJSON(o.content));
@@ -338,15 +338,16 @@ async function quickWriter(system, user, check, signal, onState, tries = 4) {
   throw last;
 }
 // Ask the better writer; if it says no or takes too long, the quick one steps in. check() turns an answer into a result or throws.
-export async function askWriter(system, user, { signal, onState, check = x => x, max = 100000 } = {}) {
+// patience = how long the better writer may think before the quick one's answer is good enough.
+export async function askWriter(system, user, { signal, onState, check = x => x, patience = 46000, max = patience + 60000, quickExtra = '' } = {}) {
   if (signal && signal.aborted) throw new Err('stop');
   const c = new AbortController(), off = () => c.abort(); signal && signal.addEventListener('abort', off, { once: true });
-  const better = storyWriter(system, user, check, c.signal); better.catch(() => {}); onState && onState({ s: 'start' });
+  const better = storyWriter(system, user, check, c.signal, patience); better.catch(() => {}); onState && onState({ s: 'start' });
   const enough = sleep(max, c.signal).then(() => { throw new Err('busy', 'no writer answered in time'); }); enough.catch(() => {});
   try {
-    const first = await Promise.race([better.catch(() => null), sleep(34000, c.signal).then(() => null)]); if (first) return first;
-    const quick = quickWriter(system, user, check, c.signal, onState); quick.catch(() => {});
-    return await Promise.race([better.catch(() => quick), sleep(14000, c.signal).then(() => Promise.any([better, quick])), enough]);
+    const first = await Promise.race([better.catch(() => null), sleep(patience - 12000, c.signal).then(() => null)]); if (first) return first;
+    const quick = quickWriter(system + quickExtra, user, check, c.signal, onState); quick.catch(() => {});
+    return await Promise.race([better.catch(() => quick), sleep(12000, c.signal).then(() => Promise.any([better, quick])), enough]);
   } catch (e) { if (signal && signal.aborted) throw new Err('stop'); throw e instanceof Err ? e : new Err('busy', 'no writer is free'); }
   finally { signal && signal.removeEventListener('abort', off); c.abort(); }
 }
@@ -379,7 +380,7 @@ export class Helper {
   constructor() { this.jobs = new Map(); this.n = 0; this.onProgress = null; this.lastBeat = Date.now(); }
   start() {
     if (this.w) return;
-    this.w = new Worker(new URL('./lib/worker.js?v=7', import.meta.url), { type: 'module' });
+    this.w = new Worker(new URL('./lib/worker.js?v=8', import.meta.url), { type: 'module' });
     this.w.onmessage = e => {
       const m = e.data; this.lastBeat = Date.now();
       if (m.type === 'progress') { this.onProgress && this.onProgress(m); return; }

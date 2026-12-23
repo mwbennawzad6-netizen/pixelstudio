@@ -116,7 +116,7 @@ input[type=checkbox]{accent-color:var(--accent)}
       <option value="3:4">3:4</option>
     </select>
     <a class="toplink" href="../" title="Open the free photo editor">🖼 Photo editor</a>
-    <a class="toplink" href="../viblow/" title="Type an idea and get a finished AI video">✨ AI video</a>
+    <a class="toplink" href="../bubblereel/" title="Type an idea and get a finished AI video">✨ AI video</a>
     <div class="spacer"></div>
     <button class="ib" id="helpBtn" title="Keyboard shortcuts">?</button>
     <button class="ib" id="undoBtn" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
@@ -126,7 +126,7 @@ input[type=checkbox]{accent-color:var(--accent)}
   <div id="mainArea">
     <div id="stage">
       <canvas id="preview" width="540" height="960"></canvas>
-      <div id="empty"><div class="card"><h2>Start your video</h2><p>Add videos and photos. You can also drop files anywhere on the page.</p><button class="primary" data-act="addMedia">+ Add videos &amp; photos</button><p style="margin:14px 0 0">No videos yet? <a href="../viblow/" style="color:#ff8fa3">Make one with AI</a></p></div></div>
+      <div id="empty"><div class="card"><h2>Start your video</h2><p>Add videos and photos. You can also drop files anywhere on the page.</p><button class="primary" data-act="addMedia">+ Add videos &amp; photos</button><p style="margin:14px 0 0">No videos yet? <a href="../bubblereel/" style="color:#ff8fa3">Make one with AI</a></p></div></div>
     </div>
     <aside id="insp"></aside>
   </div>
@@ -926,11 +926,11 @@ new ResizeObserver(() => { fitPreviewCss(); requestDraw(); }).observe($('#stage'
 new ResizeObserver(() => { const ph = $('#playhead'), inner = $('#tlInner'); if (ph) ph.style.height = Math.max(inner.scrollHeight, $('#tlScroll').clientHeight) + 'px'; }).observe($('#timeline'));
 if (document.fonts) { ['700 40px Poppins', '700 40px Cairo', '400 40px "Bebas Neue"'].forEach(f => document.fonts.load(f).then(() => requestDraw()).catch(() => {})); }
 
-/* ---------- scenes sent over from Viblow (../viblow/) ---------- */
-function readViblow() { return new Promise((res, rej) => { const r = indexedDB.open('viblow', 1); r.onupgradeneeded = () => { try { r.transaction.abort(); } catch (_) {} rej(new Error('nothing saved')); }; r.onerror = () => rej(r.error); r.onsuccess = () => { try { const q = r.result.transaction('box').objectStore('box').get('toEditor'); q.onsuccess = () => { res(q.result); r.result.close(); }; q.onerror = () => rej(q.error); } catch (e) { rej(e); } }; }); }
-async function openViblow() {
-  let d = null; try { d = await readViblow(); } catch (_) {} if (!d || !d.scenes || !d.scenes.length) { toast('There are no Viblow scenes to open yet', 3500); return; }
-  toast('Opening your Viblow scenes…', 90000); if (RATIOS[d.ratio]) S.ratio = d.ratio; setupPreview(); let t = 0, lost = 0;
+/* ---------- scenes sent over from the AI video maker (../bubblereel/) ---------- */
+function readAiScenes() { return new Promise((res, rej) => { const r = indexedDB.open('bubblereel', 1); r.onupgradeneeded = () => { try { r.transaction.abort(); } catch (_) {} rej(new Error('nothing saved')); }; r.onerror = () => rej(r.error); r.onsuccess = () => { try { const q = r.result.transaction('box').objectStore('box').get('toEditor'); q.onsuccess = () => { res(q.result); r.result.close(); }; q.onerror = () => rej(q.error); } catch (e) { rej(e); } }; }); }
+async function openAiScenes() {
+  let d = null; try { d = await readAiScenes(); } catch (_) {} if (!d || !d.scenes || !d.scenes.length) { toast('There are no AI scenes to open yet', 3500); return; }
+  toast('Opening your scenes…', 90000); if (RATIOS[d.ratio]) S.ratio = d.ratio; setupPreview(); let t = 0, lost = 0;
   for (let i = 0; i < d.scenes.length; i++) {
     const s = d.scenes[i], vid = s.kind === 'video'; let c;
     try {
@@ -942,11 +942,11 @@ async function openViblow() {
     for (const k of s.caps || []) { const o = newText(k.text); Object.assign(o, { start: t + k.a, end: t + k.b, x: 0.5, y: d.ratio === '9:16' ? 0.715 : 0.85, size: d.ratio === '16:9' ? 84 : 92, stroke: 8, font: isRTL(k.text) ? 'Cairo' : 'Poppins', animOut: 'none' }); S.overlays.push(o); }
     t += clipDur(c);
   }
-  sel = null; T = 0; commit(); afterChange(); toast(lost ? `Opened, but ${lost} scene${lost > 1 ? 's' : ''} could not be read` : 'Your Viblow scenes are ready to edit', 3500);
+  sel = null; T = 0; commit(); afterChange(); toast(lost ? `Opened, but ${lost} scene${lost > 1 ? 's' : ''} could not be read` : 'Your scenes are ready to edit', 3500);
 }
 
 setupPreview(); setZoom(60); commit(); afterChange();
-if (location.hash === '#viblow') { history.replaceState(null, '', location.pathname); openViblow(); }
+if (location.hash === '#ai-scenes') { history.replaceState(null, '', location.pathname); openAiScenes(); }
 if (IN_FRAME) { const b = document.createElement('div'); b.style.cssText = 'position:fixed;left:50%;top:56px;transform:translateX(-50%);z-index:120;background:#3a2a10;border:1px solid #b7791f;color:#ffe2b0;padding:8px 14px;border-radius:10px;max-width:92vw;text-align:center;font-size:13px'; b.innerHTML = 'You are viewing this inside a preview, which can block videos. For everything to work, download <b>index.html</b> and open it in Chrome or Edge. <button style="margin-left:8px;padding:2px 8px">OK</button>'; b.querySelector('button').onclick = () => b.remove(); document.body.appendChild(b); }
 window.ClipStudio = { S, Assets, seq, totalDur, importFiles, splitAt, runExports, autoShortsDialog, get T() { return T; }, seek, ACTS, renderFrame };
 })();

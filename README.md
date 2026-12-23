@@ -1,19 +1,19 @@
-# PixelStudio, ClipStudio & Viblow
+# PixelStudio, ClipStudio & Bubblereel
 
 Free creative tools that run in your web browser.
 
-- **Viblow** (AI video maker): https://mwbennawzad6-netizen.github.io/pixelstudio/viblow/
+- **Bubblereel** (AI video maker): https://mwbennawzad6-netizen.github.io/pixelstudio/bubblereel/
   Type an idea and get a finished video: script, voice, AI clips and pictures, captions, MP4. No account, no credits, no music.
 - **ClipStudio** (video editor): https://mwbennawzad6-netizen.github.io/pixelstudio/video/
-  Timeline, trim & split, speed, filters, transitions, text & stickers, voice recording, sound effects, Auto Shorts (cut into 60-second parts), export MP4. Can open the scenes of a Viblow video.
+  Timeline, trim & split, speed, filters, transitions, text & stickers, voice recording, sound effects, Auto Shorts (cut into 60-second parts), export MP4. Can open the scenes of a Bubblereel video.
 - **PixelStudio** (photo editor): https://mwbennawzad6-netizen.github.io/pixelstudio/
   Layers, brush, eraser, text (Arabic & Kurdish too), shapes, crop, adjustments, remove white background, sticker outline, A4 sheets from images, export PNG / JPG / PDF.
 
 Works best in Google Chrome, Microsoft Edge or Brave.
 
-In PixelStudio and ClipStudio your photos and videos never leave your device. Viblow sends your idea, the script and the scene descriptions to free online services (StepFun, Pollinations, HiDream, Hugging Face, AI Horde, and MyMemory for translations) because they make the words, pictures and clips. The voice, the captions and the finished video are made on your own computer.
+In PixelStudio and ClipStudio your photos and videos never leave your device. Bubblereel sends your idea, the script and the scene descriptions to free online services (StepFun, Pollinations, HiDream, Hugging Face, AI Horde, and MyMemory for translations) because they make the words, pictures and clips. The voice, the captions and the finished video are made on your own computer.
 
-## How Viblow keeps going
+## How Bubblereel keeps going
 
 Every step has a backup, so a busy free server never stops a video.
 
@@ -28,7 +28,7 @@ Every step has a backup, so a busy free server never stops a video.
 
 ## For whoever edits the code
 
-`viblow/` has no build step. `app.js` runs the job, `engines.js` talks to the free services, `writer.js` makes the script, `film.js` draws and saves the video, `scenes.js` paints the backup scenes, `store.js` keeps finished videos in the browser. After changing a file, raise the `?v=` number where it is loaded.
+`bubblereel/` has no build step. `app.js` runs the job, `engines.js` talks to the free services, `writer.js` makes the script, `film.js` draws and saves the video, `scenes.js` paints the backup scenes, `store.js` keeps finished videos in the browser. After changing a file, raise the `?v=` number where it is loaded.
 
 Only `lib/worker.js` (voice and depth) is bundled, from `src/worker.js`:
 

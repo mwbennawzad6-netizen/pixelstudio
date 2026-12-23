@@ -1,4 +1,4 @@
-/* Viblow. A glass workshop: pale sea-glass room, bottle-green ink, and one hot thing, the bubble your video is blown in. */
+/* Bubblereel. A glass workshop: pale sea-glass room, bottle-green ink, and one hot thing, the bubble your video is blown in. */
 :root{
   --room:#d9ebe6; --pane:#f4faf8; --ink:#0d2f2b; --soft:#3f645e; --line:#a9cbc3;
   --cobalt:#2343c4; --amber:#ffc93c; --molten:#ff7a26; --ruby:#c81f5b;
@@ -98,12 +98,13 @@ dialog{border:0;border-radius:24px 24px 24px 8px;padding:28px;max-width:min(560p
 dialog::backdrop{background:rgba(13,47,43,.62)}
 dialog p{margin-top:12px}dialog ol{list-style:decimal;padding-left:22px;margin-top:12px;display:grid;gap:7px}
 .keyRow{display:grid;gap:7px;font-weight:700;margin-top:18px}.keyRow input{padding:11px 13px;border:1.5px solid var(--ink);border-radius:10px;background:#fff;font-weight:400}
+#shelfPlayer{display:block;width:100%;max-height:58vh;margin-top:14px;border-radius:14px;background:var(--ink)}#shelfPlayer[hidden]{display:none}.shelf video{cursor:pointer}
 .shelf{display:grid;gap:16px;margin-top:16px}.shelf li{display:grid;grid-template-columns:70px 1fr;gap:14px}.shelf video{width:70px;aspect-ratio:3/4;object-fit:cover;border-radius:10px;background:var(--ink)}.shelf .acts{margin-top:8px;gap:8px}.shelf button{padding:6px 12px;font-size:.92rem}
 
 @media (max-width:860px){
   .room{grid-template-columns:1fr;padding:4px 18px 60px;gap:28px}.top{padding:14px 18px}
   .stageWrap{position:static}.stage{max-width:300px}
-  body.working .stageWrap{order:-1}body.working .stage{max-width:min(250px,60vw)}body.working .stage[data-ratio="16:9"]{max-width:100%}
+  body.working .stageWrap,body.ready .stageWrap{order:-1}body.ready .stage{max-width:min(300px,72vw)}body.ready .stage[data-ratio="16:9"]{max-width:100%}body.working .stage{max-width:min(250px,60vw)}body.working .stage[data-ratio="16:9"]{max-width:100%}
   .top nav>*{padding:7px 9px;font-size:.92rem}
 }
 #ownNote{margin-top:10px}

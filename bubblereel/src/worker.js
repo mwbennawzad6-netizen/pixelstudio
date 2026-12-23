@@ -1,4 +1,4 @@
-// Viblow AI worker: runs on the visitor's own computer. Two jobs:
+// Bubblereel AI worker: runs on the visitor's own computer. Two jobs:
 //  1) voice  - Kokoro text-to-speech (Apache-2.0)
 //  2) depth  - Depth Anything V2 Small (Apache-2.0), used for the 3D camera moves
 // Built with: npx esbuild src/worker.js --bundle --minify --format=esm (see README)

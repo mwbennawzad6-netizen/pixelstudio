@@ -1,5 +1,5 @@
-/* Viblow writer: turns an idea into scenes. Asks the free text AI first; if it is busy, writes something simple itself. */
-import { askWriter, translate, inLang, Err } from './engines.js?v=7';
+/* Bubblereel writer: turns an idea into scenes. Asks the free text AI first; if it is busy, writes something simple itself. */
+import { askWriter, translate, inLang, Err } from './engines.js?v=8';
 
 export const LANGS = { en: 'English', ku: 'Central Kurdish (Sorani), in Arabic script', ar: 'Arabic', ru: 'Russian' };
 export const PLAN = { 15: { n: 3, w: 12 }, 30: { n: 6, w: 12 }, 45: { n: 8, w: 13 }, 60: { n: 10, w: 14 } };
@@ -34,6 +34,7 @@ function tidy(j, n) {
   return { title: clean(j.title).slice(0, 70) || 'My video', ambience: ['wind', 'rain', 'sea', 'fire', 'birds', 'none'].includes(String(j.ambience).toLowerCase()) ? String(j.ambience).toLowerCase() : 'wind', scenes };
 }
 
+const thinkTime = n => Math.min(80000, 28000 + n * 4500);
 export async function writeScript({ idea, seconds, signal, onState }) {
   const { n, w } = PLAN[seconds];
   const sys = `You write short narrated videos for families. Think briefly and do not count words. Answer with JSON only:
@@ -42,7 +43,7 @@ export async function writeScript({ idea, seconds, signal, onState }) {
 "story": the whole narration as one paragraph of ${n} sentences that a calm storyteller reads aloud. Every sentence is a complete sentence of about ${w} words with a subject and a verb, never a fragment or a poem. The first is a hook: a strong image or question nobody can scroll past. Then one clear problem, a turning point, and a last sentence people remember. Each sentence follows from the one before. One narrator, one tense, correct and natural simple English. If the idea is a lesson or a question, tell it through one concrete example.
 "scenes": exactly ${n}. "say" is sentence 1, 2, 3 and so on, word for word.
 ${RULES}`;
-  return await askWriter(sys, 'Idea: ' + idea.slice(0, 1200), { signal, onState, check: j => { const s = tidy(j, n); if (s.scenes.length < Math.min(3, n)) throw new Err('bad', 'too short'); return s; } });
+  return await askWriter(sys, 'Idea: ' + idea.slice(0, 1200), { signal, onState, patience: thinkTime(n), quickExtra: `\nImportant: write every "say" as two short full sentences, about ${w + 2} words together.`, check: j => { const s = tidy(j, n); if (s.scenes.length < Math.min(3, n)) throw new Err('bad', 'too short'); return s; } });
 }
 
 // The person's own words. English is kept word for word; Kurdish, Arabic and Russian are translated for the English voice.
@@ -53,7 +54,7 @@ export async function describeLines({ lines, signal, onState }) {
 {${SHAPE}
 "scenes": exactly ${lines.length}, one for each sentence, in the same order. ${foreign.some(Boolean) ? '"say" is the sentence in natural spoken English. The sentences were translated one by one by a machine, so make them fit together as one story: the same person stays he or she all the way through (a girl is always she), the same tense, the right names. Keep the meaning, add nothing, drop nothing.' : '"say" is the sentence copied word for word.'}
 ${RULES}`;
-  try { return await askWriter(sys, en.map((l, i) => `${i + 1}. ${l}`).join('\n'), { signal, onState, check: j => { const s = tidy(j, lines.length); if (s.scenes.length !== lines.length) throw new Err('bad', 'lines do not match'); s.scenes.forEach((x, i) => { if (!foreign[i]) x.say = lines[i]; else if (!LATIN.test(x.say) && LATIN.test(en[i])) x.say = en[i]; }); return s; } }); }
+  try { return await askWriter(sys, en.map((l, i) => `${i + 1}. ${l}`).join('\n'), { signal, onState, patience: thinkTime(lines.length), check: j => { const s = tidy(j, lines.length); if (s.scenes.length !== lines.length) throw new Err('bad', 'lines do not match'); s.scenes.forEach((x, i) => { if (!foreign[i]) x.say = lines[i]; else if (!LATIN.test(x.say) && LATIN.test(en[i])) x.say = en[i]; }); return s; } }); }
   catch (e) { if (e.code === 'stop') throw e; return linesOnly(en); }
 }
 const LATIN = /^[\x00-\u024F\u2010-\u2027]+$/;
@@ -64,7 +65,7 @@ export async function translateCaps(scenes, lang, { own, signal } = {}) {
   scenes.forEach((s, i) => { if (own && own.length === scenes.length && inLang(own[i], lang)) s.cap = own[i]; else if (!s.cap) todo.push(s); if (s.cap) s.capFor = s.say; });
   const missed = []; let full = false; const one = async () => { for (let s; (s = todo.shift());) { const say = s.say; try { if (full) throw new Err('quota'); const c = await translate(say, lang, { signal }); if (s.say === say) { s.cap = c; s.capFor = say; } } catch (e) { if (e.code === 'stop') throw e; if (e.code === 'quota') full = true; missed.push(s); } } };
   await Promise.all([one(), one(), one()]); if (!missed.length) return;
-  const caps = await askWriter(`Translate each numbered sentence into natural ${LANGS[lang]}. Think briefly. Answer with JSON only: {"lines":["...","..."]} with exactly ${missed.length} lines in the same order.`, missed.map((s, i) => `${i + 1}. ${s.say}`).join('\n'), { signal, max: 60000, check: j => { const l = (j.lines || []).map(clean); if (l.length !== missed.length || l.some(x => !x)) throw new Err('bad', 'lines'); return l; } });
+  const caps = await askWriter(`Translate each numbered sentence into natural ${LANGS[lang]}. Think briefly. Answer with JSON only: {"lines":["...","..."]} with exactly ${missed.length} lines in the same order.`, missed.map((s, i) => `${i + 1}. ${s.say}`).join('\n'), { signal, patience: 30000, max: 60000, check: j => { const l = (j.lines || []).map(clean); if (l.length !== missed.length || l.some(x => !x)) throw new Err('bad', 'lines'); return l; } });
   missed.forEach((s, i) => { s.cap = caps[i]; s.capFor = s.say; });
 }
 

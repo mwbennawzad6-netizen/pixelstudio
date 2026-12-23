@@ -1,4 +1,4 @@
-Viblow uses these open projects. Thank you to the people who made them.
+Bubblereel uses these open projects. Thank you to the people who made them.
 
 In this folder
 - mediabunny (lib/mediabunny.min.js), MPL-2.0, https://github.com/Vanilagy/mediabunny
