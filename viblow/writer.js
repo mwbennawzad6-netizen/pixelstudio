@@ -1,12 +1,12 @@
 /* Viblow writer: turns an idea into scenes. Asks the free text AI first; if it is busy, writes something simple itself. */
-import { askWriter, translate, inLang, Err } from './engines.js?v=3';
+import { askWriter, translate, inLang, Err } from './engines.js?v=4';
 
 export const LANGS = { en: 'English', ku: 'Central Kurdish (Sorani), in Arabic script', ar: 'Arabic', ru: 'Russian' };
 export const PLAN = { 15: { n: 3, w: 12 }, 30: { n: 6, w: 12 }, 45: { n: 8, w: 13 }, 60: { n: 10, w: 14 } };
 
 const SHAPE = '"title":"...","ambience":"wind|rain|sea|fire|birds|none","scenes":[{"say":"...","show":"...","motion":"...","photo":"..."}]}';
 const RULES = `"title": at most 6 words.
-"show": what the camera sees, about 25 words: subject, place, light, distance. Describe the main subject's look with the same words in every scene, so all scenes match. Never ask for text, letters, logos or screens.
+"show": what the camera sees while this sentence is spoken, about 25 words. Show the very thing the sentence talks about: a sentence about a ship shows the ship, a sentence about anger shows the angry face. Say who or what, doing what, where, in which light, and a wide, medium or close shot; change the distance from scene to scene. When a person or an important object comes back, describe its look with the same words again, so all scenes match. Never ask for text, letters, logos or screens.
 "motion": what moves and how the camera moves, about 10 words.
 "photo": 2 or 3 words naming a landscape, object, animal or building that fits, never a person.
 Rules: "say", "show", "motion" and "photo" are always English, whatever language you are given. No emojis, hashtags or stage directions. People are modestly dressed. No nudity, romance, gore, alcohol, drugs, gambling or hate. Never show or name a real living person. Be respectful with religion: never picture God, prophets, angels or companions; show places, nature or light instead, and never quote or invent scripture or hadith. If the idea is not right for families, write a safe video about the nearest good topic. State no number or fact unless you are sure it is true.`;
@@ -63,7 +63,7 @@ export async function translateCaps(scenes, lang, { own, signal } = {}) {
   scenes.forEach((s, i) => { if (own && own.length === scenes.length && inLang(own[i], lang)) s.cap = own[i]; else if (!s.cap) todo.push(s); if (s.cap) s.capFor = s.say; });
   const missed = []; let full = false; const one = async () => { for (let s; (s = todo.shift());) { const say = s.say; try { if (full) throw new Err('quota'); const c = await translate(say, lang, { signal }); if (s.say === say) { s.cap = c; s.capFor = say; } } catch (e) { if (e.code === 'stop') throw e; if (e.code === 'quota') full = true; missed.push(s); } } };
   await Promise.all([one(), one(), one()]); if (!missed.length) return;
-  const caps = await askWriter(`Translate each numbered sentence into natural ${LANGS[lang]}. Think briefly. Answer with JSON only: {"lines":["...","..."]} with exactly ${missed.length} lines in the same order.`, missed.map((s, i) => `${i + 1}. ${s.say}`).join('\n'), { signal, check: j => { const l = (j.lines || []).map(clean); if (l.length !== missed.length || l.some(x => !x)) throw new Err('bad', 'lines'); return l; } });
+  const caps = await askWriter(`Translate each numbered sentence into natural ${LANGS[lang]}. Think briefly. Answer with JSON only: {"lines":["...","..."]} with exactly ${missed.length} lines in the same order.`, missed.map((s, i) => `${i + 1}. ${s.say}`).join('\n'), { signal, max: 60000, check: j => { const l = (j.lines || []).map(clean); if (l.length !== missed.length || l.some(x => !x)) throw new Err('bad', 'lines'); return l; } });
   missed.forEach((s, i) => { s.cap = caps[i]; s.capFor = s.say; });
 }
 

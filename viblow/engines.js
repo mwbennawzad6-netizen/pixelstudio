@@ -193,7 +193,7 @@ export const clipMakers = [
   { id: 'ltx', needsPicture: false, async run({ prompt, ratio, dur, seed, signal, onState }) {
     return onHF(async () => {
       const [w, h] = CLIP_SIZE[ratio], d = Math.min(9, Math.max(3, Math.ceil(dur * 2) / 2));
-      const out = await gradio(SPACES.ltx, [null, prompt + ' Natural ambient sound only. No music, no speech, no text on screen.', d, false, seed, false, h, w], { signal, timeout: 190000, onState });
+      const out = await gradio(SPACES.ltx, [null, prompt + ' Natural ambient sound only. No music, no speech, no text on screen.', d, false, seed, false, h, w], { signal, timeout: 150000, queueMax: HF.token ? 150000 : 70000, onState });
       if (!out[0]) throw new Err('bad', 'the server could not make it');
       const blob = await grabFile(SPACES.ltx, out[0], signal), info = await checkClip(blob); return { blob, ...info };
     });
@@ -201,7 +201,7 @@ export const clipMakers = [
   { id: 'wan', needsPicture: true, async run({ motion, picture, dur, seed, signal, onState }) {
     return onHF(async () => {
       const f = await sendFile(SPACES.wan.host, picture, 'scene.jpg', signal);
-      const out = await gradio(SPACES.wan, [f, motion + '. Smooth natural motion, cinematic.', 4, NEG, Math.min(5, Math.max(2.5, dur)), 1, 1, seed, false], { signal, timeout: 190000, onState });
+      const out = await gradio(SPACES.wan, [f, motion + '. Smooth natural motion, cinematic.', 4, NEG, Math.min(5, Math.max(2.5, dur)), 1, 1, seed, false], { signal, timeout: 150000, queueMax: HF.token ? 150000 : 70000, onState });
       if (!out[0]) throw new Err('bad', 'the server could not make it');
       const blob = await grabFile(SPACES.wan, out[0], signal), info = await checkClip(blob); return { blob, ...info };
     });
@@ -338,14 +338,15 @@ async function quickWriter(system, user, check, signal, onState, tries = 4) {
   throw last;
 }
 // Ask the better writer; if it says no or takes too long, the quick one steps in. check() turns an answer into a result or throws.
-export async function askWriter(system, user, { signal, onState, check = x => x } = {}) {
+export async function askWriter(system, user, { signal, onState, check = x => x, max = 100000 } = {}) {
   if (signal && signal.aborted) throw new Err('stop');
   const c = new AbortController(), off = () => c.abort(); signal && signal.addEventListener('abort', off, { once: true });
   const better = storyWriter(system, user, check, c.signal); better.catch(() => {}); onState && onState({ s: 'start' });
+  const enough = sleep(max, c.signal).then(() => { throw new Err('busy', 'no writer answered in time'); }); enough.catch(() => {});
   try {
     const first = await Promise.race([better.catch(() => null), sleep(34000, c.signal).then(() => null)]); if (first) return first;
     const quick = quickWriter(system, user, check, c.signal, onState); quick.catch(() => {});
-    return await Promise.race([better.catch(() => quick), sleep(14000, c.signal).then(() => Promise.any([better, quick]))]);
+    return await Promise.race([better.catch(() => quick), sleep(14000, c.signal).then(() => Promise.any([better, quick])), enough]);
   } catch (e) { if (signal && signal.aborted) throw new Err('stop'); throw e instanceof Err ? e : new Err('busy', 'no writer is free'); }
   finally { signal && signal.removeEventListener('abort', off); c.abort(); }
 }
@@ -378,7 +379,7 @@ export class Helper {
   constructor() { this.jobs = new Map(); this.n = 0; this.onProgress = null; this.lastBeat = Date.now(); }
   start() {
     if (this.w) return;
-    this.w = new Worker(new URL('./lib/worker.js?v=3', import.meta.url), { type: 'module' });
+    this.w = new Worker(new URL('./lib/worker.js?v=4', import.meta.url), { type: 'module' });
     this.w.onmessage = e => {
       const m = e.data; this.lastBeat = Date.now();
       if (m.type === 'progress') { this.onProgress && this.onProgress(m); return; }

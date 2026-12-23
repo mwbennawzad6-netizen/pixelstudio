@@ -1,9 +1,9 @@
 /* Viblow: runs the whole job and shows it. Every step has a backup, so a job always ends in a finished video. */
-import { Err, sleep, store, HF, Helper, clipMakers, pictureMakers, freePhoto } from './engines.js?v=3';
-import { writeScript, describeLines, translateCaps, toVoiceWords, simpleScript, linesOnly, splitLines, postText, notForFamilies, PLAN } from './writer.js?v=3';
-import { Stage, saveFilm, mixSound, timeWords, chunkWords, loadFonts, pickMove, SIZES } from './film.js?v=3';
-import { themeFor } from './scenes.js?v=3';
-import { videos, box } from './store.js?v=3';
+import { Err, sleep, store, HF, Helper, clipMakers, pictureMakers, freePhoto } from './engines.js?v=4';
+import { writeScript, describeLines, translateCaps, toVoiceWords, simpleScript, linesOnly, splitLines, postText, notForFamilies, PLAN } from './writer.js?v=4';
+import { Stage, saveFilm, mixSound, timeWords, chunkWords, loadFonts, pickMove, SIZES } from './film.js?v=4';
+import { themeFor } from './scenes.js?v=4';
+import { videos, box } from './store.js?v=4';
 
 const $ = s => document.querySelector(s), body = document.body;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids) if (k != null) e.append(k); return e; };
@@ -45,7 +45,8 @@ async function startDemo(ratio) {
 let job = null, voiceHelper = null, depthHelper = null;
 const NAMES = { ltx: 'AI clip', wan: 'AI clip', sana: 'AI clip', hidream: 'AI picture', flux: 'AI picture', pollinations: 'AI picture', horde: 'AI picture', photo: 'Free photo', reuse: 'AI picture, new angle', paint: 'Drawn by Viblow' };
 const lookOf = o => LOOKS.find(l => l.id === o.look) || LOOKS[0];
-const picPrompt = (j, s) => lookOf(j.opts).pic.replace('%s', s.show.replace(/[.\s]+$/, '')) + (s.twist ? ', ' + s.twist : '') + ', family friendly, no text, no letters, no watermark';
+const PEOPLE = /\b(man|men|woman|women|boys?|girls?|child|children|kids?|people|person|crowd|family|mother|father|son|daughter|brother|sister|keeper|farmer|sailor|captain|crew|teacher|student|king|queen|soldier|worker|travell?er|hero|potter|baker|doctor|shepherd|merchant|villagers?|friends?|he|she|his|her|their|hands?|face)\b/i;
+const picPrompt = (j, s) => lookOf(j.opts).pic.replace('%s', s.show.replace(/[.\s]+$/, '')) + (PEOPLE.test(s.show) ? ', modest everyday clothing' : ', empty of people') + ', no text, no letters, no watermark';
 const clipPrompt = (j, s) => lookOf(j.opts).clip + s.show.replace(/[.\s]+$/, '') + '. ' + (s.motion ? s.motion.replace(/[.\s]+$/, '') + '.' : 'Slow camera move.');
 const airOf = s => /snow|blizzard/i.test(s.show) ? 'snow' : /\brain|storm/i.test(s.show) ? 'rain' : /firefl|night forest/i.test(s.show) ? 'firefly' : /dust|desert|fog|mist|sunbeam|candle|fire|old|ancient/i.test(s.show) ? 'dust' : 'none';
 const guess = s => s.say.split(/\s+/).length / 2.45 + .6;
@@ -69,7 +70,7 @@ async function start(opts, text) {
     catch (e) { if (stop.signal.aborted) throw new Err('stop'); const long = splitLines(text); plan = lines ? linesOnly(lines) : long.length > 2 ? linesOnly(long.slice(0, PLAN[opts.seconds].n + 2)) : simpleScript(text, PLAN[opts.seconds].n); j.simple = true; if (j.hurry.signal.aborted) j.hurry = again(j); }
     j.title = plan.title; j.ambience = plan.ambience; j.scenes = plan.scenes.map((s, i) => addScene(j, s, i)); captions(j, lines); mark(j, 'write'); setP(.1); drawScenes(j);
     // 2. voice and scenes at the same time
-    j.step = 'make'; steps(j); await Promise.all([voiceOn ? speakAll(j) : (mark(j, 'voice'), 0), makeVisuals(j)]); if (stop.signal.aborted) throw new Err('stop');
+    j.step = 'make'; j.tMake = Date.now(); steps(j); await Promise.all([voiceOn ? speakAll(j) : (mark(j, 'voice'), 0), makeVisuals(j)]); if (stop.signal.aborted) throw new Err('stop');
     // 3. film
     await finish(j);
   } catch (e) { if (e.code === 'stop' || stop.signal.aborted) return; console.error(e); fail(j, e); }
@@ -100,11 +101,12 @@ async function makeVisuals(j) {
   const S = j.scenes, sig = j.hurry.signal, t0 = Date.now(), patience = (100 + S.length * 70) * 1000, off = new AbortController(), kill = () => off.abort(); sig.addEventListener('abort', kill, { once: true }); const timer = setTimeout(kill, patience);
   const need = () => S.filter(s => !has(s)), over = () => off.signal.aborted || !need().length, dead = new Set();
   const say = (s, who) => st => { s.claims.set(who, st); s.state = describe(who, st); cardOf(j, s); };
-  const clips = (async () => { // from the first scene on: real AI video while the free limit lasts
-    let misses = 0;
+  const goal = HF.token ? S.length : Math.min(3, S.length); // without an account there are only a few free clips a day: the opening scenes get them
+  const clips = (async () => {
+    let misses = 0, made = 0; if (!HF.token && Date.now() < store.get('cliprest', 0)) return;
     for (const s of S) { for (const m of clipMakers) {
-      if (off.signal.aborted || HF.blocked || (misses >= 2 && !HF.token)) return; if (!HF.token && !need().length) return; if (s.clip || dead.has(m.id) || (m.keyOnly && !HF.token) || (m.needsPicture && !s.picture)) continue;
-      try { s.claims.set('clip', { s: 'start', at: Date.now() }); s.state = 'Asking for an AI clip'; cardOf(j, s); const r = await m.run({ prompt: clipPrompt(j, s), motion: s.motion || s.show, picture: s.picture, ratio: j.opts.ratio, dur: guess(s), seed: s.seed, signal: off.signal, onState: say(s, 'clip') }); s.clip = r.blob; s.by = m.id; misses = 0; got(j, s); }
+      if (off.signal.aborted || HF.blocked || made >= goal) return; if (misses >= 2 && !HF.token) { store.set('cliprest', Date.now() + 3600e3); return; } if (s.clip || dead.has(m.id) || (m.keyOnly && !HF.token) || (m.needsPicture && !s.picture)) continue;
+      try { s.claims.set('clip', { s: 'start', at: Date.now() }); s.state = 'Asking for an AI clip'; cardOf(j, s); const r = await m.run({ prompt: clipPrompt(j, s), motion: s.motion || s.show, picture: s.picture, ratio: j.opts.ratio, dur: guess(s), seed: s.seed, signal: off.signal, onState: say(s, 'clip') }); s.clip = r.blob; s.by = m.id; misses = 0; made++; got(j, s); }
       catch (e) { if (e.code === 'stop' || e.code === 'quota') return; misses++; if (e.code === 'down' || e.code === 'net') dead.add(m.id); } finally { s.claims.delete('clip'); if (!s.clip) { s.state = has(s) ? '' : 'Waiting for its turn'; cardOf(j, s); } }
     } }
   })();
@@ -120,7 +122,7 @@ async function makeVisuals(j) {
   const later = async () => { try { while (!over() && !dead.has('hidream') && Date.now() - t0 < 75000) await sleep(1000, off.signal); } catch (_) {} return over() ? 0 : lane('pollinations', 2); }; // smaller pictures, so it only joins when needed
   const lanes = navigator.onLine === false ? [] : [lane('hidream', 3), sleep(2500, off.signal).then(() => lane('hidream', 3), () => {}), later(), clips.then(() => HF.token && !HF.blocked ? lane('flux', 2) : 0), sleep(60000, off.signal).then(() => lane('horde', 1), () => {})];
   const watch = setInterval(() => { if (job !== j) return; for (const s of S) for (const [who, st] of s.claims) if (st.s === 'wait' && !has(s)) { s.state = describe(who, st); const t = document.querySelector(`#c${s.id} .tag`); if (t) t.textContent = s.state; } bump(j); steps(j); }, 1000);
-  try { if (lanes.length) await Promise.race([Promise.allSettled(lanes.slice(0, 3)).then(() => Promise.allSettled(lanes)), (async () => { while (!over()) await sleep(500); })()]); if (HF.token && !off.signal.aborted) await clips; else if (!off.signal.aborted) { const f = S.find(s => s.claims.has('clip')); if (f) await Promise.race([clips, sleep(25000)]); } } catch (_) {} finally { clearInterval(watch); clearTimeout(timer); kill(); }
+  try { if (lanes.length) await Promise.race([Promise.allSettled(lanes.slice(0, 3)).then(() => Promise.allSettled(lanes)), (async () => { while (!over()) await sleep(500); })()]); if (!off.signal.aborted) { j.extra = true; await Promise.race([clips, sleep(HF.token ? 300000 : 100000, off.signal)]); } } catch (_) {} finally { clearInterval(watch); clearTimeout(timer); kill(); }
   if (j.stop.signal.aborted) throw new Err('stop'); await fillGaps(j); mark(j, 'make');
 }
 async function fillGaps(j) { // nothing came back for these scenes: use a backup, never leave a hole
@@ -155,10 +157,10 @@ function tell(j, k, st) { clearInterval(j.tellTick); j.said = j.opts.mode === 'o
 function mark(j, k) { j.done.add(k); if (job === j) { bump(j); steps(j); } }
 function setP(p) { if (!job) return; job.p = Math.max(job.p, Math.min(1, p)); $('#blow').style.setProperty('--p', job.p.toFixed(3)); $('#pct').textContent = Math.round(job.p * 100) + '%'; }
 function bump(j) { if (job !== j || !j.scenes.length || j.step === 'film') return; const n = j.scenes.length, v = j.noVoice || j.done.has('voice') ? 1 : j.scenes.filter(s => s.audio).length / n, k = j.done.has('make') ? 1 : j.scenes.filter(has).length / n; setP(.1 + .18 * v + .56 * k); }
-function left(j) { const n = j.scenes.filter(s => !has(s)).length, v = j.done.has('voice') ? 0 : j.scenes.filter(s => !s.audio).length; const s = Math.max(n * 38, v * 15) + 60, m = Math.ceil(s / 60); return m <= 1 ? 'About a minute left.' : `About ${m} minutes left.`; }
+function left(j) { const n = j.scenes.filter(s => !has(s)).length, v = j.done.has('voice') ? 0 : j.scenes.filter(s => !s.audio).length; const got = j.scenes.length - n, per = got ? clamp((Date.now() - j.tMake) / 1000 / got, 9, 70) : 24; const s = Math.max(n * per, v * 13) + 30, m = Math.ceil(s / 60); return m <= 1 ? 'About a minute left.' : `About ${m} minutes left.`; }
 function steps(j) {
-  if (job !== j || j.result) return; const n = j.scenes.length, ready = j.scenes.filter(has).length; const info = { write: j.done.has('write') ? (j.simple ? 'The free writer was busy, so these are simple words. You can change them at the end.' : j.title) : j.said || '', voice: j.done.has('voice') ? (j.noVoice ? 'The voice could not load, so this one has captions only.' : '') : j.voiceLoad || j.voiceNow || '', make: j.done.has('make') || !n ? '' : `${ready} of ${n} ready`, film: j.step === 'film' ? `${Math.round((j.filmP || 0) * 100)}% saved` : '' };
-  const now = k => !j.done.has(k) && (k === 'write' ? true : k === 'film' ? j.step === 'film' : j.done.has('write') || (k === 'voice' && j.voiceLoad)); $('#steps').replaceChildren(...STEPS.filter(([k]) => k !== 'voice' || j.opts.voice !== 'none').map(([k, t]) => el('li', { className: j.done.has(k) ? 'ok' : now(k) ? 'now' : '' }, el('span', { textContent: t }, info[k] ? el('small', { textContent: info[k] }) : null)))); $('#workNote').textContent = j.step === 'film' ? 'Almost done.' : n ? left(j) + ' Keep this tab open.' : 'Keep this tab open.'; const f = $('#finishNow'); if (f) f.disabled = !(j.step === 'make' && ready < n);
+  if (job !== j || j.result) return; const n = j.scenes.length, ready = j.scenes.filter(has).length; const info = { write: j.done.has('write') ? (j.simple ? 'The free writer was busy, so these are simple words. You can change them at the end.' : j.title) : j.said || '', voice: j.done.has('voice') ? (j.noVoice ? 'The voice could not load, so this one has captions only.' : '') : j.voiceLoad || j.voiceNow || '', make: j.done.has('make') || !n ? '' : j.extra && ready === n && j.scenes.some(s => s.claims.has('clip')) ? 'All pictures are ready. Adding a moving AI clip.' : `${ready} of ${n} ready`, film: j.step === 'film' ? `${Math.round((j.filmP || 0) * 100)}% saved` : '' };
+  const now = k => !j.done.has(k) && (k === 'write' ? true : k === 'film' ? j.step === 'film' : j.done.has('write') || (k === 'voice' && j.voiceLoad)); $('#steps').replaceChildren(...STEPS.filter(([k]) => k !== 'voice' || j.opts.voice !== 'none').map(([k, t]) => el('li', { className: j.done.has(k) ? 'ok' : now(k) ? 'now' : '' }, el('span', { textContent: t }, info[k] ? el('small', { textContent: info[k] }) : null)))); $('#workNote').textContent = j.step === 'film' ? 'Almost done.' : n ? left(j) + ' Keep this tab open.' : 'Keep this tab open.'; const f = $('#finishNow'); if (f) f.disabled = !(j.step === 'make' && n && !j.done.has('make')) || j.hurry.signal.aborted;
 }
 function pour(j, s) { const f = $('#film'); let e; if (s.clip) { e = el('video', { muted: true, loop: true, playsInline: true, autoplay: true, src: url(s.clip) }); e.play && e.play().catch(() => {}); } else if (s.picture) e = el('img', { alt: '', src: url(s.picture) }); else return; f.append(e); requestAnimationFrame(() => setTimeout(() => { e.classList.add('on'); [...f.children].slice(0, -2).forEach(x => x.remove()); }, 40)); }
 const urls = new WeakMap(); const url = b => { if (!urls.has(b)) urls.set(b, URL.createObjectURL(b)); return urls.get(b); };
@@ -180,8 +182,8 @@ function showDone(j) {
   $('#acts').replaceChildren(el('a', { className: 'btn', id: 'save', href: j.url, download: j.name, textContent: 'Save video' }), el('button', { type: 'button', textContent: 'Edit in ClipStudio', onclick: e => toEditor(j, e.target) }), el('button', { type: 'button', textContent: 'Title and description', onclick: e => writePost(j, e.target) }), el('button', { type: 'button', textContent: 'New video', onclick: home })); $('#save').classList.add('go'); $('#save').classList.remove('btn'); $('#listTitle').textContent = 'Change a scene'; drawScenes(j); dirty(j, !!(j.noVoice && j.opts.voice !== 'none')); }
 function dirty(j, on = true) { let b = $('#update'); if (!on) { b && b.remove(); return; } if (!b) { b = el('button', { type: 'button', id: 'update', className: 'go', textContent: 'Update video', onclick: () => update(j) }); $('#acts').prepend(b); $('#save') && ($('#save').className = 'btn'); } b.disabled = j.scenes.some(s => s.state); }
 async function redo(j, s) {
-  s.state = 'Making a new AI picture'; cardOf(j, s); dirty(j); s.seed = Math.floor(Math.random() * 1e6) + 1; const c = new AbortController(), lim = setTimeout(() => c.abort(), 240000), ask = id => pictureMakers[id].run({ prompt: picPrompt(j, s), ratio: j.opts.ratio, seed: s.seed, signal: c.signal, onState: st => { if (c.signal.aborted) return; s.state = describe(id, st); cardOf(j, s); } });
-  try { const b = await shrink(await Promise.any([ask('hidream'), ask('pollinations'), ...(HF.token && !HF.blocked ? [ask('flux')] : [])])); s.picture = b; s.clip = null; s.depth = null; s.crop = null; s.by = 'hidream'; s.state = ''; deepen(j, s); } catch (_) { s.state = ''; $('#workNote').textContent = 'The free picture servers are busy. Wait a minute and press New picture again.'; } finally { clearTimeout(lim); c.abort(); } cardOf(j, s); dirty(j);
+  s.state = 'Making a new AI picture'; cardOf(j, s); dirty(j); s.seed = Math.floor(Math.random() * 1e6) + 1; const c = new AbortController(), lim = setTimeout(() => c.abort(), 240000), ask = id => pictureMakers[id].run({ prompt: picPrompt(j, s), ratio: j.opts.ratio, seed: s.seed, signal: c.signal, onState: st => { if (c.signal.aborted) return; s.state = describe(id, st); cardOf(j, s); } }).then(b => ({ b, id }));
+  try { const main = ask('hidream'); main.catch(() => {}); const r = await Promise.any([main, Promise.race([main.then(() => sleep(9e5, c.signal), () => {}), sleep(60000, c.signal)]).then(() => ask('pollinations')), ...(HF.token && !HF.blocked ? [ask('flux')] : [])]), b = await shrink(r.b); s.picture = b; s.clip = null; s.depth = null; s.crop = null; s.by = r.id; s.state = ''; deepen(j, s); } catch (_) { s.state = ''; $('#workNote').textContent = 'The free picture servers are busy. Wait a minute and press New picture again.'; } finally { clearTimeout(lim); c.abort(); } cardOf(j, s); dirty(j);
 }
 async function update(j) {
   j.stop = new AbortController(); j.result = null; j.step = 'make'; j.p = .3; j.done = new Set(['write', 'make']); body.classList.add('working'); keepAwake(true); $('#final').pause(); $('#final').hidden = true; $('#blow').hidden = false; $('#steps').hidden = false; $('#post').hidden = true; $('#workTitle').textContent = 'Updating your video'; $('#acts').replaceChildren(el('button', { type: 'button', textContent: 'Stop', onclick: () => { j.stop.abort(); home(); } })); drawScenes(j); steps(j); setP(.3);
@@ -213,7 +215,7 @@ async function toEditor(j, b) {
 let lock = null; async function keepAwake(on) { try { if (on) { lock = await navigator.wakeLock.request('screen'); } else if (lock) { await lock.release(); lock = null; } } catch (_) {} }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && body.classList.contains('working')) keepAwake(true); });
 addEventListener('beforeunload', e => { if (body.classList.contains('working')) { e.preventDefault(); e.returnValue = ''; } });
-form.addEventListener('submit', e => { e.preventDefault(); const t = $('#prompt').value.trim(), n = $('#formNote'), bad = m => { n.className = 'fine bad'; n.textContent = m; $('#prompt').focus(); }; if (t.replace(/\s/g, '').length < 3) return bad('Type an idea first. One sentence is enough.'); if (notForFamilies(t)) return bad('Viblow only makes family-friendly videos. Try a different idea.'); n.className = 'fine'; n.textContent = 'Usually 4 to 7 minutes. There is never any music.'; start(readOpts(), t); });
+form.addEventListener('submit', e => { e.preventDefault(); const t = $('#prompt').value.trim(), n = $('#formNote'), bad = m => { n.className = 'fine bad'; n.textContent = m; $('#prompt').focus(); }; if (t.replace(/\s/g, '').length < 3) return bad('Type an idea first. One sentence is enough.'); if (notForFamilies(t)) return bad('Viblow only makes family-friendly videos. Try a different idea.'); n.className = 'fine'; n.textContent = 'Usually 3 to 6 minutes. There is never any music.'; start(readOpts(), t); });
 $('#prompt').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) form.requestSubmit(); });
 const keyNote = (t, bad) => { $('#keyNote').textContent = t; $('#keyNote').className = 'fine' + (bad ? ' bad' : ''); };
 $('#openKey').onclick = () => { $('#key').value = ''; keyNote(HF.token ? 'A token is saved. Viblow uses it for AI clips.' : HF.blocked ? "Today's free clips are used up on this internet connection. They come back within a day, or add a token." : ''); $('#keyDrop').hidden = !HF.token; $('#keyBox').showModal(); };
