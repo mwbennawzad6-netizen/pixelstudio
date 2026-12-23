@@ -1,5 +1,5 @@
 /* Viblow writer: turns an idea into scenes. Asks the free text AI first; if it is busy, writes something simple itself. */
-import { askWriter } from './engines.js?v=1';
+import { askWriter } from './engines.js?v=2';
 
 export const LANGS = { en: 'English', ku: 'Central Kurdish (Sorani), in Arabic script', ar: 'Arabic', ru: 'Russian' };
 export const PLAN = { 15: { n: 3, w: '9 to 11' }, 30: { n: 6, w: '9 to 11' }, 45: { n: 8, w: '11 to 13' }, 60: { n: 10, w: '12 to 14' } };

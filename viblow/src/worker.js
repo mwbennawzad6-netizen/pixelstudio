@@ -24,7 +24,7 @@ self.fetch = async (input, init) => {
 
 env.allowLocalModels = false;
 try { env.useBrowserCache = typeof caches !== 'undefined'; } catch (_) { env.useBrowserCache = false; }
-env.backends.onnx.wasm.wasmPaths = { wasm: new URL('./ort-wasm-simd-threaded.wasm', self.location.href).href };
+env.backends.onnx.wasm.wasmPaths = { mjs: new URL('./ort-wasm-simd-threaded.js', self.location.href).href, wasm: new URL('./ort-wasm-simd-threaded.wasm', self.location.href).href };
 env.backends.onnx.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) >> 1)) : 1;
 env.backends.onnx.wasm.proxy = false;
 
