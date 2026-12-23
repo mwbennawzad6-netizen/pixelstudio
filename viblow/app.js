@@ -1,9 +1,9 @@
 /* Viblow: runs the whole job and shows it. Every step has a backup, so a job always ends in a finished video. */
-import { Err, sleep, store, HF, Helper, clipMakers, pictureMakers, freePhoto } from './engines.js?v=6';
-import { writeScript, describeLines, translateCaps, toVoiceWords, simpleScript, linesOnly, splitLines, postText, notForFamilies, PLAN } from './writer.js?v=6';
-import { Stage, saveFilm, mixSound, timeWords, chunkWords, loadFonts, pickMove, SIZES } from './film.js?v=6';
-import { themeFor } from './scenes.js?v=6';
-import { videos, box } from './store.js?v=6';
+import { Err, sleep, store, HF, Helper, clipMakers, pictureMakers, freePhoto } from './engines.js?v=7';
+import { writeScript, describeLines, translateCaps, toVoiceWords, simpleScript, linesOnly, splitLines, postText, notForFamilies, PLAN } from './writer.js?v=7';
+import { Stage, saveFilm, mixSound, timeWords, chunkWords, loadFonts, pickMove, SIZES } from './film.js?v=7';
+import { themeFor } from './scenes.js?v=7';
+import { videos, box } from './store.js?v=7';
 
 const $ = s => document.querySelector(s), body = document.body;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids) if (k != null) e.append(k); return e; };
@@ -14,7 +14,7 @@ const slug = s => (s || 'viblow-video').normalize('NFKD').replace(/[^\w\s-]/g, '
 const LOOKS = [
   { id: 'film', name: 'Movie', sw: '#e6a15a,#28384d', pic: 'cinematic film still, %s, natural light, shallow depth of field, 35mm, realistic, highly detailed', clip: 'Cinematic live-action shot. ' },
   { id: 'real', name: 'Real life', sw: '#9ec6e8,#4b7a46', pic: 'documentary photograph, %s, true to life colours, sharp, natural', clip: 'Realistic documentary footage. ' },
-  { id: 'toon', name: '3D cartoon', sw: '#ffd15c,#f0567a', pic: '3D animated family film frame, %s, soft light, rounded friendly shapes, rich colours', clip: '3D animated family film shot. ' },
+  { id: 'toon', name: '3D cartoon', sw: '#ffd15c,#f0567a', pic: '3D animated movie frame, %s, soft light, rounded friendly shapes, rich colours', clip: '3D animated movie shot. ' },
   { id: 'anime', name: 'Anime', sw: '#a5d8ff,#ff9ec4', pic: 'hand-drawn 2D anime film frame, %s, painted background, soft colours, clean lines', clip: 'Hand-drawn 2D anime film shot. ' },
   { id: 'paint', name: 'Painting', sw: '#f2d7a6,#5f8f94', pic: 'storybook gouache and watercolour painting, %s, visible brush texture, gentle light', clip: 'Moving storybook watercolour painting. ' },
   { id: 'dark', name: 'Dark story', sw: '#52647d,#0b0f18', pic: 'moody film still, %s, mist, deep shadows, one light source, suspense, no blood', clip: 'Moody, misty, dark live-action shot, suspense, no blood. ' },
@@ -45,8 +45,8 @@ async function startDemo(ratio) {
 let job = null, voiceHelper = null, depthHelper = null;
 const NAMES = { ltx: 'AI clip', wan: 'AI clip', sana: 'AI clip', hidream: 'AI picture', flux: 'AI picture', pollinations: 'AI picture', horde: 'AI picture', photo: 'Free photo', reuse: 'AI picture, new angle', paint: 'Drawn by Viblow' };
 const lookOf = o => LOOKS.find(l => l.id === o.look) || LOOKS[0];
-const PEOPLE = /\b(man|men|woman|women|boys?|girls?|child|children|kids?|people|person|crowd|family|mother|father|son|daughter|brother|sister|keeper|farmer|sailor|captain|crew|teacher|student|king|queen|soldier|worker|travell?er|hero|potter|baker|doctor|shepherd|merchant|villagers?|friends?|he|she|his|her|their|hands?|face)\b/i;
-const picPrompt = (j, s) => lookOf(j.opts).pic.replace('%s', s.show.replace(/[.\s]+$/, '')) + (PEOPLE.test(s.show) ? ', modest everyday clothing' : ', empty of people') + ', no text, no letters, no watermark';
+const PEOPLE = /\b(?:(?:wo|fisher|crafts|post|fire|police|business|horse|sports|noble|country|gentle|watch)?m[ae]n|(?:grand|step|god)?(?:mothers?|fathers?|parents?|child|children)|boys?|girls?|people|person|kids?|baby|toddler|teen\w*|lady|crowd|family|sons?|daughters?|brothers?|sisters?|uncle|aunt|grandpa|grandma|mum|mom|dad|husband|wife|couple|friends?|neighbou?rs?|keepers?|farmers?|sailors?|captain|crew|teachers?|students?|kings?|queens?|princ\w+|soldiers?|guards?|workers?|builders?|miners?|travell?ers?|explorers?|climbers?|hikers?|astronauts?|pilots?|drivers?|riders?|runners?|dancers?|singers?|painters?|artists?|writers?|scientists?|doctors?|nurses?|engineers?|gardeners?|bakers?|potters?|cooks?|chefs?|tailors?|carpenters?|blacksmiths?|shepherds?|merchants?|hunters?|villagers?|passengers?|guests?|owners?|elders?|scholars?|heroe?s?)\b/i;
+const picPrompt = (j, s) => lookOf(j.opts).pic.replace('%s', s.show.replace(/[.\s]+$/, '')) + (PEOPLE.test(s.show) ? ', modest everyday clothing' : '') + ', no text, no letters, no watermark';
 const clipPrompt = (j, s) => lookOf(j.opts).clip + s.show.replace(/[.\s]+$/, '') + '. ' + (s.motion ? s.motion.replace(/[.\s]+$/, '') + '.' : 'Slow camera move.');
 const airOf = s => /snow|blizzard/i.test(s.show) ? 'snow' : /\brain|storm/i.test(s.show) ? 'rain' : /firefl|night forest/i.test(s.show) ? 'firefly' : /dust|desert|fog|mist|sunbeam|candle|fire|old|ancient/i.test(s.show) ? 'dust' : 'none';
 const guess = s => s.say.split(/\s+/).length / 2.45 + .6;
