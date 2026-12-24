@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob: https://*.hf.space https://huggingface.co https://*.pollinations.ai; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<script src="../site/guard.js?v=1"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>ClipStudio — Free Video Editor</title>
+<meta name="description" content="A free video editor in your browser: cut, split, text, stickers, transitions, filters, voiceover, viral clips and MP4 export.">
+<link rel="stylesheet" href="../site/fonts/editor.css?v=1">
+<link rel="stylesheet" href="../bubblereel/fonts/fonts.css?v=11">
+<link rel="stylesheet" href="viral.css?v=4">
+<style>
+:root{--bg:#121316;--panel:#1c1d22;--panel2:#26272d;--line:#33343b;--text:#ececf1;--muted:#9a9ba5;--accent:#ff4d6d;--accent2:#e8385a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+#app{display:grid;grid-template-rows:48px minmax(0,1fr) 52px 250px;height:100vh;height:100dvh}
+header{display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.brand{font-weight:800;font-size:15px;white-space:nowrap}.brand b{color:var(--accent)}
+.spacer{flex:1}
+.toplink{color:var(--muted);text-decoration:none;padding:6px 9px;border-radius:7px;white-space:nowrap}.toplink:hover{background:var(--panel2);color:var(--text)}
+button{font:inherit;color:var(--text);background:#30313a;border:1px solid var(--line);border-radius:8px;padding:6px 11px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+button:hover{background:#393a44}button:disabled{opacity:.4;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}button.primary:hover{background:var(--accent2)}
+button.danger{color:#ff8a9b}
+button svg{width:17px;height:17px;flex-shrink:0}
+.ib{padding:6px 8px}
+select,input[type=number],input[type=text],textarea{background:#141518;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:5px 7px;font:inherit;user-select:text;-webkit-user-select:text}
+textarea{width:100%;min-height:62px;resize:vertical;font-size:15px}
+input[type=range]{accent-color:var(--accent);flex:1;min-width:60px}
+input[type=color]{width:34px;height:28px;padding:0 2px;border:1px solid var(--line);border-radius:6px;background:#141518;cursor:pointer}
+input[type=checkbox]{accent-color:var(--accent)}
+#mainArea{display:grid;grid-template-columns:minmax(0,1fr) 310px;min-height:0}
+#stage{position:relative;display:grid;place-items:center;background:#0b0c0e;min-height:0;overflow:hidden}
+#preview{background:#000;border-radius:6px;box-shadow:0 10px 40px rgba(0,0,0,.6);touch-action:none;display:block}
+#empty{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+#empty .card{pointer-events:auto;text-align:center;background:rgba(28,29,34,.92);border:1px dashed #4a4b55;border-radius:14px;padding:22px 26px;max-width:320px}
+#empty .card h2{margin:0 0 6px;font-size:17px}#empty .card p{margin:0 0 14px;color:var(--muted)}
+#insp{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:9px}
+#insp h3{margin:0;font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
+.frow{display:flex;align-items:center;gap:8px}.frow>label:first-child{width:78px;color:var(--muted);flex-shrink:0}.frow output{min-width:42px;text-align:right;color:var(--text);font-variant-numeric:tabular-nums}
+.btnrow{display:flex;gap:6px;flex-wrap:wrap}
+.chips{display:flex;gap:6px;flex-wrap:wrap}.chip{padding:5px 9px;border-radius:999px;font-size:12px}.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.seg button{border:0;border-radius:0;background:#26272d}.seg button.on{background:var(--accent);color:#fff}
+.sep{height:1px;background:var(--line);margin:2px 0}
+.hint{color:var(--muted);font-size:12px}
+.chk{display:inline-flex;align-items:center;gap:5px}
+#transport{display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--panel);border-top:1px solid var(--line);border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+#time{font-variant-numeric:tabular-nums;min-width:118px;color:var(--muted)}#time b{color:#fff;font-weight:600}
+.vsep{width:1px;height:26px;background:var(--line);margin:0 4px;flex-shrink:0}
+#playBtn{background:var(--accent);border-color:var(--accent);color:#fff;border-radius:50%;width:38px;height:38px;justify-content:center;padding:0}
+#voiceBtn.rec{background:#c81e3a;border-color:#c81e3a;color:#fff;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.7}}
+#timeline{position:relative;background:#16171b;min-height:0}
+#tlScroll{position:absolute;inset:0;overflow:auto;scrollbar-width:thin}
+#tlInner{position:relative;min-height:100%}
+.row{position:relative;border-bottom:1px solid #24252b}
+.rlabel{position:sticky;left:0;width:64px;height:100%;z-index:4;background:#1c1d22;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;color:var(--muted);gap:1px}
+.rlabel svg{width:15px;height:15px}
+.ruler{background:#1a1b1f;cursor:pointer;touch-action:none}
+.tick{position:absolute;top:0;height:100%;border-left:1px solid #3a3b42;font-size:10px;color:var(--muted);padding:3px 0 0 3px;pointer-events:none}
+.tick.minor{height:28%;top:auto;bottom:0}
+.blk{position:absolute;top:4px;bottom:4px;border-radius:6px;overflow:hidden;cursor:grab;border:2px solid rgba(0,0,0,.25);display:flex;align-items:center;font-size:11px;color:#fff;white-space:nowrap;touch-action:none}
+.blk.clip{background-color:#2a4f8f;background-repeat:repeat-x;background-size:auto 100%}
+.blk.ov{background:#6d3fb8}.blk.ov.sticker{background:#b5468a}
+.blk.au{background-color:#0f6e51;background-repeat:no-repeat}.blk.au.voice{background-color:#9a5b12}.blk.au.sfx{background-color:#245f8c}
+.blk.sel{border-color:#fff;box-shadow:0 0 0 2px var(--accent);z-index:3}
+.blk.dragging{opacity:.85;z-index:6;cursor:grabbing}
+.blk .bl{background:rgba(0,0,0,.55);padding:1px 6px;border-radius:4px;margin-left:12px;pointer-events:none;overflow:hidden;text-overflow:ellipsis;max-width:calc(100% - 24px)}
+.blk .tr{position:absolute;left:-1px;top:50%;transform:translateY(-50%);background:#fff;color:#000;font-size:10px;border-radius:3px;padding:0 3px;pointer-events:none}
+.h{position:absolute;top:0;bottom:0;width:11px;cursor:ew-resize;z-index:2}
+.blk.sel .h{background:rgba(255,255,255,.92)}.blk.sel .h::after{content:'';position:absolute;left:4px;top:35%;bottom:35%;width:2px;background:#555;border-radius:1px}
+.h-l{left:0}.h-r{right:0}
+#playhead{position:absolute;top:0;left:0;width:2px;background:var(--accent);z-index:5;pointer-events:none;will-change:transform}
+#playhead::before{content:'';position:absolute;top:0;left:-6px;border:7px solid transparent;border-top:9px solid var(--accent)}
+.recblk{position:absolute;top:4px;bottom:4px;background:repeating-linear-gradient(45deg,#c81e3a,#c81e3a 6px,#a3162e 6px,#a3162e 12px);border-radius:6px;opacity:.85}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;z-index:100}
+.mbox{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:min(520px,94vw);max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.mhead{padding:14px 16px;font-weight:700;font-size:15px;border-bottom:1px solid var(--line)}
+.mbody{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.mfoot{padding:12px 16px;display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--line);flex-wrap:wrap}
+.emojis{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:4px}
+.emojis button{font-size:26px;padding:4px;justify-content:center;background:#24252b}
+.sfxlist{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.progress{height:10px;background:#2a2b31;border-radius:6px;overflow:hidden}.progress div{height:100%;width:0;background:var(--accent);transition:width .2s}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:4px 14px}.keys b{color:#fff;font-weight:600}
+.hidden{display:none!important}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0d0e10;color:#fff;padding:9px 15px;border-radius:9px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:200;border:1px solid var(--line);max-width:90vw;text-align:center}#toast.show{opacity:1}
+#mediaBox{position:fixed;left:0;bottom:0;width:2px;height:2px;overflow:hidden;opacity:0;pointer-events:none}
+#mediaBox video{width:2px;height:2px}
+#dropHint{position:fixed;inset:10px;border:3px dashed var(--accent);border-radius:16px;display:grid;place-items:center;font-size:20px;background:rgba(255,77,109,.08);z-index:150;pointer-events:none}
+@media (max-width:820px){
+  html,body{overflow:auto;height:auto}
+  #app{display:flex;flex-direction:column;height:auto;min-height:100dvh}
+  header{order:0;height:48px;flex-shrink:0}
+  #mainArea{display:contents}
+  #stage{order:1;height:44vh;flex-shrink:0}
+  #transport{order:2;height:52px;flex-shrink:0}
+  #timeline{order:3;height:220px;flex-shrink:0}
+  #insp{order:4;border-left:0;border-top:1px solid var(--line);overflow:visible}
+  .brand small{display:none}
+  header{overflow-x:auto;gap:6px;padding:0 8px}
+  #ratioSel{max-width:118px}
+  #helpBtn{display:none}
+}
+#transport>*{flex-shrink:0}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">Clip<b>Studio</b> <small class="hint">free video editor</small></div>
+    <select id="ratioSel" title="Video shape">
+      <option value="9:16">9:16 · Shorts / Reels / TikTok</option>
+      <option value="16:9">16:9 · YouTube</option>
+      <option value="1:1">1:1 · Square</option>
+      <option value="4:5">4:5 · Instagram post</option>
+      <option value="3:4">3:4</option>
+    </select>
+    <a class="toplink" href="../" title="Open the free photo editor">🖼 Photo editor</a>
+    <a class="toplink" href="../bubblereel/" title="Type an idea and get a finished AI video">✨ AI video</a>
+    <div class="spacer"></div>
+    <button class="ib" id="helpBtn" title="Keyboard shortcuts">?</button>
+    <button class="ib" id="undoBtn" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+    <button class="ib" id="redoBtn" title="Redo (Ctrl+Shift+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+    <button class="primary" id="exportBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>Export</button>
+  </header>
+  <div id="mainArea">
+    <div id="stage">
+      <canvas id="preview" width="540" height="960"></canvas>
+      <div id="viralBar" class="hidden"><span>Find the viral moments in this video?</span><button class="primary" data-act="viral">Find viral clips</button><button class="ib" data-act="viralLater" title="Not now">✕</button></div>
+      <div id="empty"><div class="card"><h2>Start your video</h2><p>Add videos and photos. You can also drop files anywhere on the page.</p><button class="primary" data-act="addMedia">+ Add videos &amp; photos</button><br><button data-act="viral" style="margin-top:10px;border-color:var(--accent);color:#ff9db0">Viral clips from a long video</button><p style="margin:14px 0 0">No videos yet? <a href="../bubblereel/" style="color:#ff8fa3">Make one with AI</a></p><p style="margin:16px 0 0;font-size:12px;opacity:.75"><a href="../privacy/" style="color:inherit">Privacy</a> &nbsp; <a href="../terms/" style="color:inherit">Terms</a> &nbsp; © 2026</p></div></div>
+    </div>
+    <aside id="insp"></aside>
+  </div>
+  <div id="transport">
+    <span id="time"><b>0:00.0</b> / 0:00.0</span>
+    <button class="ib" data-act="toStart" title="Go to start (Home)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+    <button id="playBtn" data-act="play" title="Play / pause (Space)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+    <button class="ib" data-act="toEnd" title="Go to end (End)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+    <div class="vsep"></div>
+    <button data-act="addMedia" title="Add videos and photos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M7 3v18M17 3v18M2 12h20M2 7.5h5M2 16.5h5M17 7.5h5M17 16.5h5"/></svg>Media</button>
+    <button id="viralBtn" data-act="viral" title="Find the strongest moments and save them as clips"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c1 3.500 5.500 5 5.500 10.200A5.500 5.500 0 0 1 12 19a5.500 5.500 0 0 1-5.500-5.800C6.500 10.500 8 9.500 8.500 7.500 10 8.500 10.500 9.500 10.500 11 12 9 12.500 6 12 3Z"/></svg>Viral clips</button>
+    <button data-act="addText" title="Add text (T)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>Text</button>
+    <button data-act="addSticker" title="Add sticker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/></svg>Sticker</button>
+    <button data-act="addAudio" title="Add an audio file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3"/></svg>Audio</button>
+    <button id="voiceBtn" data-act="voice" title="Record your voice over the video"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg><span>Voice</span></button>
+    <button data-act="addSfx" title="Add a sound effect"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>Effects</button>
+    <button data-act="autoShorts" title="Cut the video into 60-second Shorts by itself"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M10 9l4 3-4 3z"/></svg>Auto Shorts</button>
+    <div class="vsep"></div>
+    <button data-act="split" title="Split at playhead (S)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></svg>Split</button>
+    <button class="ib" data-act="del" title="Delete selected (Delete)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button>
+    <div class="vsep"></div>
+    <span class="hint">Zoom</span><input type="range" id="zoomR" min="0" max="100" value="45" style="width:90px;flex:none">
+  </div>
+  <div id="timeline"><div id="tlScroll"><div id="tlInner"></div></div></div>
+</div>
+<div id="modal" class="hidden"><div class="mbox"></div></div>
+<div id="toast"></div>
+<div id="mediaBox"></div>
+<div id="dropHint" class="hidden">Drop videos, photos or audio to add them</div>
+<input type="file" id="fileIn" multiple hidden>
+
+<script src="app.js?v=4"></script>
+<script src="lab.js"></script></body>
+</html>
