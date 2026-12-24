@@ -1,5 +1,5 @@
 /* Bubblereel writer: turns an idea into scenes. Asks the free text AI first; if it is busy, writes something simple itself. */
-import { askWriter, translate, inLang, Err } from './engines.js?v=12';
+import { askWriter, translate, inLang, Err } from './engines.js?v=13';
 
 export const LANGS = { en: 'English', ku: 'Central Kurdish (Sorani), in Arabic script', ar: 'Arabic', ru: 'Russian' };
 export const PLAN = { 15: { n: 3, w: 12 }, 30: { n: 6, w: 12 }, 45: { n: 8, w: 13 }, 60: { n: 10, w: 14 } };

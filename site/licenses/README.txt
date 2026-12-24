@@ -19,6 +19,7 @@ Program parts
 - site/jspdf.umd.min.js                                jsPDF 4.2.1, MIT (jspdf-MIT.txt)              https://github.com/parallax/jsPDF
 
 Fonts, all SIL Open Font License 1.1
+- site/fonts/tiktok-sans-*: TikTok Sans, Copyright 2024 TikTok Inc. (https://github.com/tiktok/TikTokSans)
 - bubblereel/fonts: Rubik, Unbounded, Vazirmatn
 - site/fonts: Poppins, Cairo, Noto Naskh Arabic, Bebas Neue, Lobster, Pacifico
 

@@ -16,7 +16,7 @@ function once(el, ev, ms = 4000) { return new Promise(r => { let done = false; c
 function rrect(ctx, x, y, w, h, r) { r = Math.max(0, Math.min(r, w / 2, h / 2)); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 
 const RATIOS = { '9:16': [1080, 1920], '16:9': [1920, 1080], '1:1': [1080, 1080], '4:5': [1080, 1350], '3:4': [1080, 1440] };
-const FONTS = ['Poppins', 'Rubik', 'Cairo', 'Noto Naskh Arabic', 'Bebas Neue', 'Lobster', 'Pacifico', 'Arial', 'Impact', 'Georgia', 'Comic Sans MS'];
+const FONTS = ['Poppins', 'TikTok Sans', 'Rubik', 'Cairo', 'Noto Naskh Arabic', 'Bebas Neue', 'Lobster', 'Pacifico', 'Arial', 'Impact', 'Georgia', 'Comic Sans MS'];
 const FILTERS = { none: ['Original', ''], bw: ['B&W', 'grayscale(1)'], vintage: ['Vintage', 'sepia(.45) contrast(1.05) saturate(.85)'], warm: ['Warm', 'sepia(.18) saturate(1.3) hue-rotate(-8deg)'], cool: ['Cool', 'saturate(1.1) hue-rotate(14deg) brightness(1.03)'], vivid: ['Vivid', 'saturate(1.6) contrast(1.1)'], fade: ['Fade', 'contrast(.85) brightness(1.08) saturate(.8)'], drama: ['Dramatic', 'contrast(1.35) saturate(1.15) brightness(.95)'], sepia: ['Sepia', 'sepia(1)'] };
 const TRANS = [['none', 'None'], ['dissolve', 'Dissolve'], ['fadeblack', 'Fade to black'], ['fadewhite', 'Fade to white'], ['slideleft', 'Slide left'], ['slideup', 'Slide up'], ['zoom', 'Zoom in']];
 const ANIMS = [['none', 'None'], ['fade', 'Fade'], ['pop', 'Pop'], ['slide', 'Slide'], ['type', 'Typewriter']];
@@ -103,7 +103,6 @@ function pauseAllMedia() { for (const e of ELS.values()) if (!e.el.paused) e.el.
 
 /* ---------- drawing ---------- */
 const pv = $('#preview'), pctx = pv.getContext('2d');
-const bgA = document.createElement('canvas'), bgB = document.createElement('canvas');
 function dims(scale = 1) { const [W, H] = RATIOS[S.ratio]; return [Math.round(W * scale / 2) * 2, Math.round(H * scale / 2) * 2]; }
 function setupPreview() { const [W, H] = RATIOS[S.ratio], k = 960 / Math.max(W, H); pv.width = Math.round(W * k); pv.height = Math.round(H * k); $('#ratioSel').value = S.ratio; fitPreviewCss(); requestDraw(); }
 function fitPreviewCss() { const b = $('#stage').getBoundingClientRect(), pad = 14; const s = Math.max(0.05, Math.min((b.width - pad * 2) / pv.width, (b.height - pad * 2) / pv.height)); pv.style.width = Math.floor(pv.width * s) + 'px'; pv.style.height = Math.floor(pv.height * s) + 'px'; }
@@ -124,15 +123,16 @@ function drawClip(ctx, W, H, c, local, ex = {}) {
   if (filterOK) { const f = clipFilter(c); if (f) ctx.filter = f; }
   ctx.drawImage(m.src, -m.w * s / 2, -m.h * s / 2, m.w * s, m.h * s); ctx.restore(); return true;
 }
+let soft = null; const softs = new Map(); import('./backdrop.js?v=1').then(m => { soft = m; requestDraw(); }).catch(() => {});
 function drawBg(ctx, W, H, c) {
   if (S.bg === 'blur' && c) {
     const m = clipSource(c);
     if (m && m.w) {
-      const aw = Math.max(6, Math.round(W / 40)), ah = Math.max(6, Math.round(H / 40)), bw = Math.round(W / 8), bh = Math.round(H / 8);
-      if (bgA.width !== aw || bgA.height !== ah) { bgA.width = aw; bgA.height = ah; } if (bgB.width !== bw || bgB.height !== bh) { bgB.width = bw; bgB.height = bh; }
-      const a = bgA.getContext('2d'), s = Math.max(aw / m.w, ah / m.h) * 1.15; a.drawImage(m.src, (aw - m.w * s) / 2, (ah - m.h * s) / 2, m.w * s, m.h * s);
-      const b = bgB.getContext('2d'); b.imageSmoothingQuality = 'high'; b.drawImage(bgA, 0, 0, bw, bh);
-      ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(bgB, 0, 0, W, H); ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.fillRect(0, 0, W, H); ctx.restore(); return;
+      if (soft) { // only the colours of the video, soft like light on a wall (backdrop.js)
+        const shape = Math.round(W / H * 100) / 100, id = c.id + '/' + shape; let b = softs.get(id); if (!b) { if (softs.size > 6) softs.clear(); softs.set(id, b = new soft.Backdrop(W / H)); }
+        ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(b.get({ w: m.w, h: m.h, draw: (g, ...a) => g.drawImage(m.src, ...a) }, T, id, !playing), 0, 0, W, H); ctx.restore(); return;
+      }
+      ctx.fillStyle = '#17181c'; ctx.fillRect(0, 0, W, H); return;
     }
   }
   ctx.fillStyle = S.bg === 'white' ? '#ffffff' : S.bg === 'color' ? S.bgColor : '#000000'; ctx.fillRect(0, 0, W, H);
@@ -659,12 +659,12 @@ function exportDialog() {
 async function runExports(jobs, scale, mime) {
   ensureAudio(); if (!actx) { toast('Audio is not available in this browser'); return; }
   pause(); sel = null; renderInspector(); renderTimeline();
-  batch = { cancelled: false, i: 0, n: jobs.length, done: 0, bytes: 0 };
+  batch = { cancelled: false, i: 0, n: jobs.length, done: 0, bytes: 0, files: [] }; const keep = await import('../site/keep.js?v=1').catch(() => null), sleep = keep ? keep.awake() : () => {}; batch.phone = !!keep && keep.phone();
   modal(jobs.length > 1 ? `Saving ${jobs.length} parts…` : 'Exporting…', `<div class="progress"><div id="expBar"></div></div><div class="hint" id="expTxt">Starting…</div><div class="hint">Keep this tab open and on screen.${jobs.length > 1 ? ' If the browser asks to allow downloading several files, press <b style="color:#fff">Allow</b>.' : ''}</div>`,
     [{ label: 'Cancel', cancel: true, onClick: () => { if (batch) batch.cancelled = true; if (exp) { exp.cancelled = true; finishPlaybackExport(); } } }]);
   for (let i = 0; i < jobs.length && !batch.cancelled; i++) { batch.i = i; await exportRange(scale, mime, jobs[i]); if (!batch.cancelled) batch.done++; await new Promise(r => setTimeout(r, 400)); }
-  const b = batch; batch = null; if (Modal.open) Modal.close();
-  toast(b.cancelled ? `Export stopped — ${b.done} of ${b.n} saved` : (b.n > 1 ? `Saved all ${b.n} parts` : 'Video saved') + `, ${Math.max(1, Math.round(b.bytes / 1e6))} MB`, 4500);
+  const b = batch; batch = null; sleep(); if (Modal.open) Modal.close(); if (b.files.length) { toast('', 1); keep.give(b.files); }
+  if (!b.files.length) toast(b.cancelled ? `Export stopped — ${b.done} of ${b.n} saved` : (b.n > 1 ? `Saved all ${b.n} parts` : 'Video saved') + `, ${Math.max(1, Math.round(b.bytes / 1e6))} MB`, 4500);
   if (!b.cancelled) dirty = false; T = 0; syncMedia(0, false); requestDraw(); updatePlayhead();
 }
 function exportRange(scale, mime, job) {
@@ -691,7 +691,7 @@ function finishExport() {
   const e = exp; exp = null; if (!e) return;
   try { e.vs.getTracks().forEach(t => t.stop()); } catch (_) {}
   try { master.disconnect(e.dest); } catch (_) {} try { master.connect(actx.destination); } catch (_) {} master.gain.value = 1;
-  if (!e.cancelled && e.chunks.length) { const type = (e.mime || 'video/webm').split(';')[0], ext = type.includes('mp4') ? 'mp4' : 'webm', blob = new Blob(e.chunks, { type }); if (batch) batch.bytes += blob.size; const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${e.name}.${ext}`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 8000); }
+  if (!e.cancelled && e.chunks.length) { const type = (e.mime || 'video/webm').split(';')[0], ext = type.includes('mp4') ? 'mp4' : 'webm', blob = new Blob(e.chunks, { type }); if (batch) batch.bytes += blob.size; if (batch && batch.phone) { batch.files.push({ blob, name: `${e.name}.${ext}` }); return; } const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${e.name}.${ext}`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 8000); }
 }
 
 /* ---------- auto shorts ---------- */
@@ -744,15 +744,15 @@ function viralTimeline(A, list) { // the chosen moments on the timeline, with th
   S.ratio = '9:16'; S.bg = 'blur'; setupPreview(); S.clips = []; S.overlays = []; S.audio = []; let t = 0;
   for (const v of list) {
     const len = v.end - v.start, k = v.clip; S.clips.push(Object.assign(newClip(A), { in: v.start, out: v.end, fit: k.pic === 'fill' ? 'fill' : 'fit', zoom: k.pic === 'sharp' ? Math.max(1, A.w / A.h) : 1, ox: v.midX || 0, oy: v.midY - .5 }));
-    if (k.title) { const lines = ['']; for (const w of k.title.split(' ')) { if (lines[lines.length - 1] && (lines[lines.length - 1] + ' ' + w).length > 22) lines.push(w); else lines[lines.length - 1] += (lines[lines.length - 1] ? ' ' : '') + w; } S.overlays.push(Object.assign(newText(lines.join('\n')), { start: t, end: t + (v.full ? Math.min(4.6, len) : len), y: v.titleY, size: 58, font: isRTL(k.title) ? 'Cairo' : 'Rubik', bold: true, color: '#0b0c0e', stroke: 0, shadow: false, box: true, boxColor: '#ffffff', boxOpacity: 1, animIn: 'none', animOut: 'none' })); }
-    for (const q of k.caps) { const x = q.words.map(w => w.w).join(' '); S.overlays.push(Object.assign(newText(q.rtl || k.style === 'clean' ? x : x.toUpperCase()), { start: t + q.a, end: t + Math.min(q.b, len), y: v.capsY, size: k.style === 'clean' ? 58 : k.style === 'one' ? 132 : 88, stroke: k.style === 'clean' ? 0 : 9, box: k.style === 'clean', boxOpacity: .7, font: q.rtl ? 'Cairo' : 'Rubik', bold: true, animIn: 'pop', animOut: 'none' })); }
+    if (k.title) { const lines = ['']; for (const w of k.title.split(' ')) { if (lines[lines.length - 1] && (lines[lines.length - 1] + ' ' + w).length > 22) lines.push(w); else lines[lines.length - 1] += (lines[lines.length - 1] ? ' ' : '') + w; } S.overlays.push(Object.assign(newText(lines.join('\n')), { start: t, end: t + (v.full ? Math.min(4.6, len) : len), y: v.titleY, size: 62, font: isRTL(k.title) ? 'Cairo' : 'TikTok Sans', bold: true, stroke: v.full ? 10 : 5, shadow: true, animIn: 'none', animOut: 'none' })); }
+    for (const q of k.caps) { const x = q.words.map(w => w.w).join(' '), calm = k.style === 'plain' || k.style === 'clean'; S.overlays.push(Object.assign(newText(q.rtl || calm ? x : x.toUpperCase()), { start: t + q.a, end: t + Math.min(q.b, len), y: v.capsY, size: calm ? 62 : k.style === 'one' ? 132 : 88, stroke: k.style === 'clean' ? 0 : calm ? 8 : 9, box: k.style === 'clean', boxOpacity: .7, font: q.rtl ? 'Cairo' : calm ? 'TikTok Sans' : 'Rubik', bold: true, shadow: !calm, animIn: calm ? 'none' : 'pop', animOut: 'none' })); }
     t += len;
   }
   sel = null; T = 0; commit(); afterChange();
 }
 async function openViral() {
   const A = viralAsset(); if (!A) { openFiles('viral'); return; } if (exp) return; pause(); $('#viralBar').classList.add('hidden');
-  try { viralPart = viralPart || await import('./viral.js?v=10'); } catch (_) { toast('This part could not load. Check your internet and press the button again.', 4500); return; }
+  try { viralPart = viralPart || await import('./viral.js?v=12'); } catch (_) { toast('This part could not load. Check your internet and press the button again.', 4500); return; }
   viralPart.open({ toast, cleanName, Modal, autoShorts: autoShortsDialog,
     edit: (A, list) => { viralTimeline(A, list); toast('Your clip is open with its captions. Undo brings the full video back.', 4500); },
     record: (A, list) => { if (!canExport()) return; viralTimeline(A, list); const base = cleanName(A.name.replace(/\.[^.]+$/, '')).slice(0, 60); runExports(seq().map((s, i) => ({ t0: s.start, t1: s.start + s.dur, name: `${base}-viral-${list[i].n}` })), 1, pickMime()); } }, A);
@@ -824,5 +824,6 @@ async function openAiScenes() {
 setupPreview(); setZoom(60); commit(); afterChange();
 if (location.hash === '#ai-scenes') { history.replaceState(null, '', location.pathname); openAiScenes(); }
 if (IN_FRAME) { const b = document.createElement('div'); b.style.cssText = 'position:fixed;left:50%;top:56px;transform:translateX(-50%);z-index:120;background:#3a2a10;border:1px solid #b7791f;color:#ffe2b0;padding:8px 14px;border-radius:10px;max-width:92vw;text-align:center;font-size:13px'; b.innerHTML = 'You are viewing this inside a preview, which can block videos. For everything to work, open this page in its own tab. <button style="margin-left:8px;padding:2px 8px">OK</button>'; b.querySelector('button').onclick = () => b.remove(); document.body.appendChild(b); }
+if (navigator.maxTouchPoints > 0) import('../site/keep.js?v=1').then(k => { const n = k.notice(); if (n) $('#empty .card').prepend(n); }).catch(() => {});
 window.ClipStudio = { S, Assets, seq, totalDur, importFiles, splitAt, runExports, autoShortsDialog, openViral, get T() { return T; }, seek, ACTS, renderFrame };
 })();

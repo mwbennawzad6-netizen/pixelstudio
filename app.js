@@ -496,7 +496,7 @@ function composite(scale = 1, bgFill = null) {
   if (bgFill) { x.fillStyle = bgFill; x.fillRect(0, 0, c.width, c.height); }
   const base = new DOMMatrix().scale(scale); for (const L of App.layers) drawLayerTo(x, L, base); x.setTransform(1, 0, 0, 1, 0, 0); return c;
 }
-function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000); }
+function download(blob, name) { if (/^image\//.test(blob.type) && navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches) { import('./site/keep.js?v=1').then(k => k.give([{ blob, name }])); return; } const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000); }
 function safeName() { return (App.docName || 'image').replace(/[^\w\- ]+/g, '').trim() || 'image'; }
 function exportImage(kind, quality = 0.92) {
   const c = composite(1, kind === 'jpg' ? '#ffffff' : null);
