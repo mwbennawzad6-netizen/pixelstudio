@@ -1,4 +1,6 @@
-/* Viral clips screen (viral.js) */
+/* Viral clips screen (viral.js) and the link box (link.js) */
+.lnrow{display:flex;gap:6px;margin-top:14px}.lnrow input{flex:1;min-width:0;padding:8px 10px;font-size:14px}
+.lnsteps{margin:0;padding-left:22px;display:grid;gap:12px;line-height:1.5}.lnbtn{display:inline-block;padding:8px 14px;border-radius:8px;border:1px solid var(--accent);color:#ff9db0;font-weight:600;text-decoration:none}.lnbtn:hover,.lnbtn:focus-visible{background:var(--accent);color:#fff}
 #viralBtn{border-color:var(--accent);color:#ff9db0;font-weight:600}#viralBtn:hover{background:var(--accent);color:#fff}
 #viralBar{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:10px;max-width:calc(100% - 20px);padding:8px 8px 8px 14px;border-radius:12px;background:#0d0e10;border:1px solid var(--accent);box-shadow:0 10px 30px rgba(0,0,0,.5);font-size:14px}
 #viral{position:fixed;inset:0;z-index:90;background:var(--bg);display:grid;grid-template-rows:auto minmax(0,1fr) auto;font-size:14px}

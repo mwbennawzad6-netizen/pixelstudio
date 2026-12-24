@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob: https://*.hf.space https://huggingface.co https://*.pollinations.ai; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob: https:; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <script src="../site/guard.js?v=1"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>ClipStudio — Free Video Editor</title>
 <meta name="description" content="A free video editor in your browser: cut, split, text, stickers, transitions, filters, voiceover, viral clips and MP4 export.">
 <link rel="stylesheet" href="../site/fonts/editor.css?v=1">
 <link rel="stylesheet" href="../bubblereel/fonts/fonts.css?v=11">
-<link rel="stylesheet" href="viral.css?v=5">
+<link rel="stylesheet" href="viral.css?v=6">
 <style>
 :root{--bg:#121316;--panel:#1c1d22;--panel2:#26272d;--line:#33343b;--text:#ececf1;--muted:#9a9ba5;--accent:#ff4d6d;--accent2:#e8385a}
 *{box-sizing:border-box}
@@ -129,7 +129,7 @@ input[type=checkbox]{accent-color:var(--accent)}
     <div id="stage">
       <canvas id="preview" width="540" height="960"></canvas>
       <div id="viralBar" class="hidden"><span>Find the viral moments in this video?</span><button class="primary" data-act="viral">Find viral clips</button><button class="ib" data-act="viralLater" title="Not now">✕</button></div>
-      <div id="empty"><div class="card"><h2>Start your video</h2><p>Add videos and photos. You can also drop files anywhere on the page.</p><button class="primary" data-act="addMedia">+ Add videos &amp; photos</button><br><button data-act="viral" style="margin-top:10px;border-color:var(--accent);color:#ff9db0">Viral clips from a long video</button><p style="margin:14px 0 0">No videos yet? <a href="../bubblereel/" style="color:#ff8fa3">Make one with AI</a></p><p style="margin:16px 0 0;font-size:12px;opacity:.75"><a href="../privacy/" style="color:inherit">Privacy</a> &nbsp; <a href="../terms/" style="color:inherit">Terms</a> &nbsp; © 2026</p></div></div>
+      <div id="empty"><div class="card"><h2>Start your video</h2><p>Add videos and photos. You can also drop files anywhere on the page.</p><button class="primary" data-act="addMedia">+ Add videos &amp; photos</button><br><button data-act="viral" style="margin-top:10px;border-color:var(--accent);color:#ff9db0">Viral clips from a long video</button><div class="lnrow"><input type="text" inputmode="url" id="linkIn" placeholder="Or paste a video link" aria-label="Video link" autocomplete="off" spellcheck="false"><button data-act="link">Get video</button></div><p style="margin:14px 0 0">No videos yet? <a href="../bubblereel/" style="color:#ff8fa3">Make one with AI</a></p><p style="margin:16px 0 0;font-size:12px;opacity:.75"><a href="../privacy/" style="color:inherit">Privacy</a> &nbsp; <a href="../terms/" style="color:inherit">Terms</a> &nbsp; © 2026</p></div></div>
     </div>
     <aside id="insp"></aside>
   </div>
@@ -161,6 +161,6 @@ input[type=checkbox]{accent-color:var(--accent)}
 <div id="dropHint" class="hidden">Drop videos, photos or audio to add them</div>
 <input type="file" id="fileIn" multiple hidden>
 
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

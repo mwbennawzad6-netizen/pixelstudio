@@ -757,11 +757,21 @@ async function openViral() {
     edit: (A, list) => { viralTimeline(A, list); toast('Your clip is open with its captions. Undo brings the full video back.', 4500); },
     record: (A, list) => { if (!canExport()) return; viralTimeline(A, list); const base = cleanName(A.name.replace(/\.[^.]+$/, '')).slice(0, 60); runExports(seq().map((s, i) => ({ t0: s.start, t1: s.start + s.dur, name: `${base}-viral-${list[i].n}` })), 1, pickMime()); } }, A);
 }
+/* ---------- a link instead of a file (link.js) ---------- */
+let linkPart = null;
+async function useLink(text) {
+  if (exp || batch) return; if (!String(text || '').trim()) { const i = $('#linkIn'); if (i) i.focus(); toast('Paste the link of a video first', 2500); return; }
+  try { linkPart = linkPart || await import('./link.js?v=8'); } catch (_) { toast('This part could not load. Check your internet and try again.', 4500); return; }
+  pause(); linkPart.use({ modal, toast, importFiles, close: () => { if (Modal.open && Modal.close) Modal.close(); }, pick: () => openFiles('viral') }, text);
+}
+$('#linkIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); useLink(e.target.value); } });
+$('#linkIn').addEventListener('paste', e => { const i = e.target; setTimeout(() => { if (/^\s*https?:\/\/\S+\s*$/i.test(i.value)) useLink(i.value); }); });
+window.addEventListener('paste', e => { if (Modal.open || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '')) return; const t = ((e.clipboardData && e.clipboardData.getData('text')) || '').trim(); if (/^https?:\/\/\S+$/i.test(t)) { e.preventDefault(); useLink(t); } });
 /* ---------- actions, keys, drop ---------- */
 const ACTS = {
   play: () => playing ? pause() : play(), toStart: () => seek(0), toEnd: () => seek(totalDur()),
   addMedia: () => openFiles('media'), addText, addSticker: () => emojiDialog(null), addAudio: () => openFiles('audio'), voice: toggleVoice, addSfx: sfxDialog,
-  split: () => splitAt(T), del: deleteSel, dup: duplicateSel, autoShorts: autoShortsDialog, viral: openViral, viralLater: () => $('#viralBar').classList.add('hidden'),
+  split: () => splitAt(T), del: deleteSel, dup: duplicateSel, autoShorts: autoShortsDialog, viral: openViral, viralLater: () => $('#viralBar').classList.add('hidden'), link: () => useLink($('#linkIn').value),
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.closest('#insp') && !ACTS[b.dataset.act]) return; const f = ACTS[b.dataset.act]; if (f && !(b.closest('#insp') && ['rot90', 'flip', 'resetPos', 'changeEmoji'].includes(b.dataset.act))) f(); });
 $('#exportBtn').addEventListener('click', exportDialog); $('#undoBtn').addEventListener('click', undo); $('#redoBtn').addEventListener('click', redo); $('#helpBtn').addEventListener('click', helpDialog);
