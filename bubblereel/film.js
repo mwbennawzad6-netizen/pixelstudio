@@ -1,5 +1,5 @@
 /* Bubblereel film: turns scenes + voice into one MP4, entirely inside the browser. */
-import { buildPainting, paint, drawAir, rng } from './scenes.js?v=10';
+import { buildPainting, paint, drawAir, rng } from './scenes.js?v=11';
 
 let MB = null; const bunny = async () => MB || (MB = await import('./lib/mediabunny.min.js'));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));

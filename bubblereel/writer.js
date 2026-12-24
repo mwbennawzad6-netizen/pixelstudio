@@ -1,5 +1,5 @@
 /* Bubblereel writer: turns an idea into scenes. Asks the free text AI first; if it is busy, writes something simple itself. */
-import { askWriter, translate, inLang, Err } from './engines.js?v=10';
+import { askWriter, translate, inLang, Err } from './engines.js?v=11';
 
 export const LANGS = { en: 'English', ku: 'Central Kurdish (Sorani), in Arabic script', ar: 'Arabic', ru: 'Russian' };
 export const PLAN = { 15: { n: 3, w: 12 }, 30: { n: 6, w: 12 }, 45: { n: 8, w: 13 }, 60: { n: 10, w: 14 } };
@@ -65,7 +65,7 @@ export async function translateCaps(scenes, lang, { own, signal } = {}) {
   scenes.forEach((s, i) => { if (own && own.length === scenes.length && inLang(own[i], lang)) s.cap = own[i]; else if (!s.cap) todo.push(s); if (s.cap) s.capFor = s.say; });
   const missed = []; let full = false; const one = async () => { for (let s; (s = todo.shift());) { const say = s.say; try { if (full) throw new Err('quota'); const c = await translate(say, lang, { signal }); if (s.say === say) { s.cap = c; s.capFor = say; } } catch (e) { if (e.code === 'stop') throw e; if (e.code === 'quota') full = true; missed.push(s); } } };
   await Promise.all([one(), one(), one()]); if (!missed.length) return;
-  const caps = await askWriter(`Translate each numbered sentence into natural ${LANGS[lang]}. Think briefly. Answer with JSON only: {"lines":["...","..."]} with exactly ${missed.length} lines in the same order.`, missed.map((s, i) => `${i + 1}. ${s.say}`).join('\n'), { signal, patience: 30000, max: 60000, check: j => { const l = (j.lines || []).map(clean); if (l.length !== missed.length || l.some(x => !x)) throw new Err('bad', 'lines'); return l; } });
+  const caps = await askWriter(`These numbered sentences are one short story. Translate each one into natural, everyday ${LANGS[lang]}, the way a native storyteller says it. Use simple, common words, and check that every person, thing and action is still the same one. Think briefly. Answer with JSON only: {"lines":["...","..."]} with exactly ${missed.length} lines in the same order.`, missed.map((s, i) => `${i + 1}. ${s.say}`).join('\n'), { signal, patience: 30000, max: 110000, check: j => { const l = (j.lines || []).map(clean); if (l.length !== missed.length || l.some(x => !x)) throw new Err('bad', 'lines'); return l; } });
   missed.forEach((s, i) => { s.cap = caps[i]; s.capFor = s.say; });
 }
 
