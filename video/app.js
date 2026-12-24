@@ -752,7 +752,7 @@ function viralTimeline(A, list) { // the chosen moments on the timeline, with th
 }
 async function openViral() {
   const A = viralAsset(); if (!A) { openFiles('viral'); return; } if (exp) return; pause(); $('#viralBar').classList.add('hidden');
-  try { viralPart = viralPart || await import('./viral.js?v=8'); } catch (_) { toast('This part could not load. Check your internet and press the button again.', 4500); return; }
+  try { viralPart = viralPart || await import('./viral.js?v=9'); } catch (_) { toast('This part could not load. Check your internet and press the button again.', 4500); return; }
   viralPart.open({ toast, cleanName, Modal, autoShorts: autoShortsDialog,
     edit: (A, list) => { viralTimeline(A, list); toast('Your clip is open with its captions. Undo brings the full video back.', 4500); },
     record: (A, list) => { if (!canExport()) return; viralTimeline(A, list); const base = cleanName(A.name.replace(/\.[^.]+$/, '')).slice(0, 60); runExports(seq().map((s, i) => ({ t0: s.start, t1: s.start + s.dur, name: `${base}-viral-${list[i].n}` })), 1, pickMime()); } }, A);

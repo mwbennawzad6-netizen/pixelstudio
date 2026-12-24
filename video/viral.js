@@ -51,20 +51,22 @@ async function soundOf(a, b) { // 16 kHz mono sound of a part of the video
 // Whisper sometimes "hears" these in noise. They are never what somebody said in the video.
 const GHOST = /^\W*(thank(s| you)( so much| very much)?( for (watching|listening))?|please subscribe.*|subscribe|bye( bye)?|you|субтитры.*|продолжение следует|редактор субтитров.*|спасибо за (просмотр|внимание)|подписывайтесь.*|ترجمة.*|اشترك.*|شكرا( للمشاهدة| على المشاهدة)?|altyazı.*|izlediğiniz için teşekkür.*)\W*$/iu;
 async function hear(m, lang) { // fills m.lines: phrases with the time of every word, counted from the start of the clip
-  const pcm = await soundOf(m.start, m.end); m.lines = []; if (!pcm) return; const { parts } = await ask('speech', { pcm }), talk = parts.reduce((a, [s, e]) => a + e - s, 0); if (talk < .9) return;
+  const len = m.end - m.start, pcm = await soundOf(m.start, m.end + clamp(Math.min(A.duration - m.end, 60 - len), 0, 6)); m.lines = []; if (!pcm) return; const { parts } = await ask('speech', { pcm }), talk = parts.reduce((a, [s, e]) => a + e - s, 0); if (talk < .9) return;
   const cut = (a, b) => pcm.slice(Math.floor(a * RATE), Math.ceil(b * RATE)), groups = []; for (const [s, e] of parts) { const g = groups[groups.length - 1]; if (g && e - g[0] < 27 && s - g[1] < 4) g[1] = e; else for (let a = s; a < e; a += 27) groups.push([a, Math.min(e, a + 27)]); }
   if (lang === 'auto') { if (!spoken) { const g = [...groups].sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0], r = await ask('lang', { pcm: cut(...g) }); if (r.sure < .4) console.warn('language is not sure', JSON.stringify(r)); spoken = r.lang; list.forEach(texts); } lang = spoken; } else spoken = lang;
   const words = []; for (const [a, b] of groups) { const r = await ask('words', { pcm: cut(a, b), lang, size: lang === 'en' ? 'base' : 'small' }), txt = r.words.map(w => w.t).join('').trim(), got = []; for (const w of r.words) { const t = w.t.trim().replace(/^[-–—]+\s*/, ''); if (!t || w.a == null) continue; if (!/[\p{L}\p{N}]/u.test(t)) { if (got.length) got[got.length - 1].w += t; continue; } got.push({ w: t, a: a + w.a, b: a + Math.max(w.b == null ? w.a + .3 : w.b, w.a + .08) }); }
     if (!got.length || GHOST.test(txt) || /^\W*(\[|♪|\(music)/i.test(txt) || new Set(got.map(w => w.w.toLowerCase())).size < got.length / 5 || got.length / (b - a) > 7) continue; words.push(...got); }
   for (const w of words) { const p = parts.find(([s, e]) => w.b > s && w.b <= e + .35); w.a = Math.max(w.a, Math.min(p ? p[0] : w.a, w.b - .1), w.b - 1.3); } // Whisper lets the first word after a pause begin inside the pause
   for (let i = 1; i < words.length; i++) if (words[i].a < words[i - 1].b) words[i - 1].b = Math.max(words[i - 1].a + .05, words[i].a);
-  let cur = []; const push = () => { if (cur.length) m.lines.push({ words: cur }); cur = []; }; for (const w of words) { if (cur.length && (cur.length >= 9 || w.a - cur[cur.length - 1].b > .7)) push(); cur.push(w); if (/[.!?…؟]$/.test(w.w)) push(); } push();
+  let cur = []; const push = () => { if (cur.length) m.lines.push({ words: cur }); cur = []; }; for (const w of fit(m, words, len)) { if (cur.length && (cur.length >= 9 || w.a - cur[cur.length - 1].b > .7)) push(); cur.push(w); if (/[.!?…؟]$/.test(w.w)) push(); } push();
 }
-function sentences(m) { // in a video where somebody talks most of the time, the clip starts and ends with a full sentence
-  const w = m.lines.flatMap(l => l.words), len = m.end - m.start; if (w.length < 8 || m.saved || (playing && playing.m === m) || w.reduce((a, q) => a + q.b - q.a, 0) < len * .45) return;
-  const stop = q => /[.!?…؟]["'”»)\]]*$/.test(q.w); let i = 0, j = w.length - 1; if (/^\p{Ll}/u.test(w[0].w)) i = Math.max(0, w.findIndex((q, n) => n > 0 && stop(w[n - 1]) && q.a < len * .3)); if (!stop(w[j])) for (let n = j; n > i && w[n].b > len * .6; n--) if (stop(w[n])) { j = n; break; }
-  const a = Math.max(0, w[i].a - .2), b = Math.min(len, w[j].b + .4); if (b - a < Math.max(8, len * .6) || (a < .15 && len - b < .3)) return;
-  m.lines = m.lines.map(l => ({ words: l.words.filter(q => q.a >= w[i].a - .001 && q.b <= w[j].b + .001).map(q => ({ ...q, a: q.a - a, b: q.b - a })) })).filter(l => l.words.length); m.end = m.start + b; m.start += a; m.peak = clamp(m.peak, m.start + .2, m.end - .2); m.beats = m.caps = null; when(m); if (!busy) foot(); draw($('.vgraph')); posters();
+function fit(m, w, len) { // no chopped sentences. w: all words, also the ones up to 6 seconds after the clip. Gives back the words that stay.
+  const stop = q => /[.!?…؟]["'”»)\]]*$/.test(q.w), all = w.filter(q => q.a < len - .05); if (!all.length || m.saved || (playing && playing.m === m)) return all;
+  const last = all.length - 1, talk = all.length > 7 && all.reduce((a, q) => a + Math.min(q.b, len) - q.a, 0) > len * .45; let i = 0, j = last, a = 0, b = len; // talk: somebody speaks most of the time
+  if (!stop(w[j])) { const n = w.findIndex((q, k) => k > j && stop(q)); if (n > 0 && w[j].b > len - 1.2) j = n; else if (talk) for (let k = j; k > 0 && w[k].b > len * .6; k--) if (stop(w[k])) { j = k; break; } } // finish the sentence, or stop before it
+  if (talk && /^\p{Ll}/u.test(w[0].w)) i = Math.max(0, w.findIndex((q, k) => k > 0 && stop(w[k - 1]) && q.a < len * .3)); if (talk) { a = Math.max(0, w[i].a - .2); b = w[j].b + .4; } else if (j > last) b = w[j].b + .4;
+  b = Math.min(b, A.duration - m.start, a + 60); if (b - a < Math.min(len, Math.max(8, len * .6))) { i = 0; j = last; a = 0; b = len; } if (a < .1 && Math.abs(b - len) < .2) return w.slice(i, j + 1);
+  m.end = m.start + b; m.start += a; m.peak = clamp(m.peak, m.start + .2, m.end - .2); m.beats = m.caps = null; if (m.card) { when(m); if (!busy) foot(); draw($('.vgraph')); posters(); } return w.slice(i, j + 1).map(q => ({ ...q, a: q.a - a, b: q.b - a }));
 }
 /* ---------- keep the face in the picture ---------- */
 const big = f => f[4] - f[2] > .16; // small faces, like a webcam in the corner of a game, don't move the camera
@@ -88,7 +90,7 @@ const said = m => (m.lines || []).map(l => l.words.map(w => w.w).join(' ')).join
 async function listen() { // clip by clip, the strongest first
   if (listening) return; listening = true; const mine = job; oops = '';
   while (mine === job) { const m = opt.lang === 'off' ? null : list.find(m => m.hear === 'wait'); if (!m) break; const lang = opt.lang; m.hear = 'busy'; top(); state(m);
-    try { await hear(m, lang); if (mine !== job) return; m.caps = null; if (lang === opt.lang) sentences(m); m.hear = lang !== opt.lang ? 'wait' : m.lines.length ? 'done' : 'none'; }
+    try { await hear(m, lang); if (mine !== job) return; m.caps = null; m.hear = lang !== opt.lang ? 'wait' : m.lines.length ? 'done' : 'none'; }
     catch (e) { if (mine !== job) return; console.warn('captions failed', e.message || e); m.hear = 'fail'; for (const o of list) if (o.hear === 'wait') { o.hear = 'fail'; state(o); } oops = 'The captions could not be made. Check your internet.'; }
     words(m); face(m); state(m); wake(); }
   if (mine === job) { listening = false; top(); write(); }
