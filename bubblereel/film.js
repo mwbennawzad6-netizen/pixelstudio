@@ -1,5 +1,5 @@
 /* Bubblereel film: turns scenes + voice into one MP4, entirely inside the browser. */
-import { buildPainting, paint, drawAir, rng } from './scenes.js?v=11';
+import { buildPainting, paint, drawAir, rng } from './scenes.js?v=12';
 
 let MB = null; const bunny = async () => MB || (MB = await import('./lib/mediabunny.min.js'));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -162,11 +162,11 @@ const FPS = 30;
 async function encode(film, scale, { onProgress, signal, soft }) {
   const M = await bunny(), st = new Stage(film.ratio, scale); let output = null;
   try {
-    await st.load(film.scenes, FPS); const big = scale >= .99, rate = big ? 9e6 : 5e6, how = soft ? { hardwareAcceleration: 'prefer-software' } : {};
+    await st.load(film.scenes, FPS); const big = scale >= .99, rate = big ? 4e6 : 2.5e6, how = soft ? { hardwareAcceleration: 'prefer-software' } : {};
     const vcodec = (await M.canEncodeVideo('avc', { width: st.W, height: st.H, bitrate: rate, ...how })) ? 'avc' : null; if (!vcodec) throw new Error('no H.264 here');
     const acodec = !film.sound ? null : (await M.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 160000 })) ? 'aac' : (await M.canEncodeAudio('opus', { numberOfChannels: 2, sampleRate: 48000, bitrate: 128000 })) ? 'opus' : null; if (film.sound && !acodec) throw new Error('no sound encoder here');
     output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
-    const vs = new M.CanvasSource(st.cv, { codec: vcodec, bitrate: rate, keyFrameInterval: 2, latencyMode: 'quality', ...how }); output.addVideoTrack(vs, { frameRate: FPS }); let as = null; if (acodec) { as = new M.AudioBufferSource({ codec: acodec, bitrate: acodec === 'aac' ? 160000 : 128000 }); output.addAudioTrack(as); }
+    const vs = new M.CanvasSource(st.cv, { codec: vcodec, bitrate: rate, keyFrameInterval: 5, latencyMode: 'quality', ...how }); output.addVideoTrack(vs, { frameRate: FPS }); let as = null; if (acodec) { as = new M.AudioBufferSource({ codec: acodec, bitrate: acodec === 'aac' ? 160000 : 128000 }); output.addAudioTrack(as); }
     try { output.setMetadataTags({ title: film.title || 'My video', comment: 'Made with AI' }); } catch (_) {}
     await output.start(); const N = Math.max(1, Math.round(st.dur * FPS)); let sent = 0;
     const sendSound = async upto => { if (!as) return; const b = film.sound, sr = b.sampleRate, end = Math.min(b.length, Math.round(upto * sr)); while (sent < end) { const n = Math.min(sr, end - sent), p = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: sr }); for (let ch = 0; ch < 2; ch++) p.copyToChannel(b.getChannelData(ch).subarray(sent, sent + n), ch); await as.add(p); sent += n; } };
@@ -179,7 +179,7 @@ async function record(film, scale, { onProgress, signal }) {
   if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) throw new Error('This browser cannot save video. Open Bubblereel in Chrome, Edge or Brave.');
   const st = new Stage(film.ratio, scale), ac = new (window.AudioContext || window.webkitAudioContext)(); try {
     await st.load(film.scenes, FPS); await ac.resume(); const dst = ac.createMediaStreamDestination(), vs = st.cv.captureStream(FPS), src = film.sound ? ac.createBufferSource() : null; if (src) { src.buffer = film.sound; src.connect(dst); }
-    const type = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,opus', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || ''; const mr = new MediaRecorder(new MediaStream([...vs.getVideoTracks(), ...dst.stream.getAudioTracks()]), { mimeType: type || undefined, videoBitsPerSecond: 7e6 }), parts = []; mr.ondataavailable = e => e.data && e.data.size && parts.push(e.data);
+    const type = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,opus', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || ''; const mr = new MediaRecorder(new MediaStream([...vs.getVideoTracks(), ...dst.stream.getAudioTracks()]), { mimeType: type || undefined, videoBitsPerSecond: 4e6 }), parts = []; mr.ondataavailable = e => e.data && e.data.size && parts.push(e.data);
     await st.draw(0); const over = new Promise(r => mr.onstop = r); mr.start(500); src && src.start(); const t0 = performance.now(); for (;;) { const T = (performance.now() - t0) / 1000; if (T >= st.dur || (signal && signal.aborted)) break; await st.draw(T); onProgress && onProgress(T / st.dur, st.cv); await new Promise(r => setTimeout(r, 12)); } mr.stop(); await over; if (signal && signal.aborted) throw Object.assign(new Error('stop'), { code: 'stop' }); const t = (mr.mimeType || type || 'video/webm').split(';')[0]; return { blob: new Blob(parts, { type: t }), w: st.W, h: st.H, dur: st.dur, ext: t.includes('mp4') ? 'mp4' : 'webm' };
   } finally { st.close(); ac.close().catch(() => {}); }
 }

@@ -1,22 +1,27 @@
 /* © 2026 mwbennawzad6-netizen. All rights reserved. Do not copy: see https://mwbennawzad6-netizen.github.io/pixelstudio/terms/ */
 /* Viral clips, the whole job: find the strongest moments (moments.js), write down what is said (lib/hear.js, on this computer),
    let the free AI writer make titles and descriptions, show everything, and save finished vertical videos (look.js draws them). */
-import { clamp, stopped, at, measure, pickMoments, hits, gainOf } from './moments.js?v=3';
+import { STEP, clamp, stopped, at, measure, pickMoments, hits, gainOf } from './moments.js?v=3';
 import { W, H, Look, layout, chunks, loadFonts } from './look.js?v=3';
 const lib = () => import('../bubblereel/lib/mediabunny.min.js?v=1'), RATE = 16000;
 
 /* ---------- save one clip ---------- */
 const soft = v => { const a = Math.abs(v); return a <= .7 ? v : Math.sign(v) * (.7 + .19 * Math.tanh((a - .7) / .19)); };
-export async function saveClip(M, file, m, { clip, fps = 30, gain = 1, signal, onProgress = () => {} }) {
-  const aac = await M.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 192000 }), dur = m.end - m.start, smooth = fps > 33 && await M.canEncodeVideo('avc', { width: W, height: H, bitrate: 20e6, hardwareAcceleration: 'prefer-hardware' }), rate = smooth ? 20e6 : 14e6; let last;
-  for (const [k, bits, how, sharpen] of [[1, rate, 'no-preference', true], [1, rate, 'no-preference', false], [1, 10e6, 'prefer-software', false], [2 / 3, 8e6, 'prefer-software', false]]) {
+// File size. Measured on a hard, game-like Full HD scene: with 4 megabits a second a clip looks the same on a phone as with 14, and the file is 3.5 times smaller (about 30 MB a minute).
+// A video that is already very compressed gets a bit less, because it has no more detail to keep.
+const MOST = 4e6, LEAST = 3e6, SOUND = 128e3;
+export const bitsOf = (f, m) => { let n = 0; const a = Math.floor(m.start / STEP), b = Math.ceil(m.end / STEP); for (let i = a; i < b; i++) n += f.bytes[i] || 0; return n ? clamp(n * 16 / Math.max(STEP, m.end - m.start), LEAST, MOST) : MOST; };
+const MB = bytes => `${Math.max(1, Math.round(bytes / 1e6))} MB`, sizeOf = m => (bitsOf(facts, m) + SOUND) * (m.end - m.start) / 8;
+export async function saveClip(M, file, m, { clip, fps = 30, gain = 1, bits: rate = MOST, signal, onProgress = () => {} }) {
+  const aac = await M.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: SOUND }), dur = m.end - m.start; let last;
+  for (const [k, bits, how, sharpen] of [[1, rate, 'no-preference', true], [1, rate, 'no-preference', false], [1, rate, 'prefer-software', false], [2 / 3, rate * .6, 'prefer-software', false]]) {
     if (signal && signal.aborted) throw stopped(); const w = W * k, h = H * k; if (!await M.canEncodeVideo('avc', { width: w, height: h, bitrate: bits, hardwareAcceleration: how })) { last = last || new Error('no H.264 here'); continue; }
     const input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS }), output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() }); let conv, off;
     try {
       const cv = new OffscreenCanvas(w, h), x = cv.getContext('2d', { alpha: false }), look = new Look({ sharpen });
-      const video = { codec: 'avc', bitrate: bits, keyFrameInterval: 2, hardwareAcceleration: how, forceTranscode: true, alpha: 'discard', processedWidth: w, processedHeight: h, ...(fps > 33 && !smooth ? { frameRate: 30 } : fps > 61 ? { frameRate: 60 } : {}),
+      const video = { codec: 'avc', bitrate: bits, keyFrameInterval: 5, hardwareAcceleration: how, forceTranscode: true, alpha: 'discard', processedWidth: w, processedHeight: h, ...(fps > 33 ? { frameRate: 30 } : {}),
         process: s => { look.paint(x, k, { w: s.displayWidth, h: s.displayHeight, draw: (c, ...a) => s.draw(c, ...a) }, s.timestamp, clip); return cv; } };
-      const sound = { codec: 'aac', bitrate: 192000, sampleRate: 48000, numberOfChannels: 2, forceTranscode: true, process: s => { // the same loudness for every clip, and no click at the start and the end
+      const sound = { codec: 'aac', bitrate: SOUND, sampleRate: 48000, numberOfChannels: 2, forceTranscode: true, process: s => { // the same loudness for every clip, and no click at the start and the end
         const n = s.numberOfFrames, ch = s.numberOfChannels, data = new Float32Array(n * ch), one = new Float32Array(n); for (let c = 0; c < ch; c++) { s.copyTo(one, { planeIndex: c, format: 'f32-planar' }); for (let i = 0; i < n; i++) { const t = s.timestamp + i / s.sampleRate; data[i * ch + c] = soft(one[i] * gain) * clamp(t / .02, 0, 1) * clamp((dur - t) / .15, 0, 1); } }
         return new M.AudioSample({ data, format: 'f32', numberOfChannels: ch, sampleRate: s.sampleRate, timestamp: s.timestamp }); } };
       conv = await M.Conversion.init({ input, output, tracks: 'primary', trim: { start: m.start, end: m.end }, video, audio: aac ? sound : {}, tags: () => ({}), showWarnings: false });
@@ -129,14 +134,14 @@ function top() { // one line that says what is going on
   else p.append(`Ready. The moments were picked by ${facts.E.heard ? 'sound' : ''}${facts.E.heard && facts.E.moves ? ' and ' : ''}${facts.E.moves ? 'movement' : ''}, and a machine wrote the texts, so check each clip before you post it.`);
   if (opt.lang === 'auto' && /^(fa|ar|ur|tr|ps|sd|az)$/.test(spoken) && list.some(m => (m.lines || []).length)) p.append(` The captions are in ${tongue()}. If you speak Kurdish in this video, choose "No captions", because the free helper can't write Kurdish yet.`);
 }
-function foot() { const n = list.length; $('.vfoot').replaceChildren(el('span', { className: 'hint', id: 'vnote', textContent: n > 1 ? 'If the browser asks to download several files, press Allow.' : '' }), el('button', { className: 'primary vsave', textContent: n > 1 ? `Save all ${n} clips` : 'Save this clip', onclick: () => save(list, true) })); }
+function foot() { const n = list.length; $('.vfoot').replaceChildren(el('span', { className: 'hint', id: 'vnote', textContent: n > 1 ? `About ${MB(list.reduce((a, m) => a + sizeOf(m), 0))} together. If the browser asks to download several files, press Allow.` : n ? `About ${MB(sizeOf(list[0]))}` : '' }), el('button', { className: 'primary vsave', textContent: n > 1 ? `Save all ${n} clips` : 'Save this clip', onclick: () => save(list, true) })); }
 function card(m) {
   const field = (k, lang) => { const i = el(k === 'title' ? 'input' : 'textarea', { ...(k === 'title' ? { type: 'text', maxLength: 100 } : {}), className: `v-${k}-${lang}`, placeholder: k === 'title' ? 'Title' : 'Description and hashtags', oninput: () => { m.text = m.text || { hook: pair(), title: pair(), about: pair() }; m.text[k][lang] = i.value; } }); return i; };
   const copy = (k, lang) => el('button', { textContent: k === 'title' ? 'Copy title' : 'Copy description', onclick: async e => { const b = e.currentTarget, was = k === 'title' ? 'Copy title' : 'Copy description', i = m.card.querySelector(`.v-${k}-${lang}`); if (!i.value) return; try { await navigator.clipboard.writeText(i.value); } catch (_) { i.focus(); i.select(); document.execCommand('copy'); } b.textContent = 'Copied'; setTimeout(() => b.textContent = was, 1300); } });
   const side = (lang, name) => el('div', { className: 'vlang' }, el('h3', { textContent: name }), field('title', lang), field('about', lang), el('div', { className: 'btnrow' }, copy('title', lang), copy('about', lang)));
   const hook = el('input', { type: 'text', className: 'v-hook', maxLength: 80, dir: 'auto', placeholder: 'Text on the video', oninput: () => { m.hook = hook.value; face(m); } }), alone = list.length === 1, first = m.n === 1, why = (first ? m.why : m.why.slice(1)).join(', ').toLowerCase();
   m.card = el('article', { className: 'vclip' }, el('div', { className: 'vpic' }, el('canvas', { width: 540, height: 960 }), el('button', { className: 'vplay', title: 'Play this clip', innerHTML: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>', onclick: () => play(m) }), el('i', { className: 'vbar' })),
-    el('div', { className: 'vtext' }, el('h2', { textContent: alone ? 'Strongest moment' : first ? '1. Strongest moment' : `${m.n}. ${m.why[0]}` }), el('p', { className: 'hint', textContent: `${clock(m.start)} to ${clock(m.end)}, ${Math.round(m.end - m.start)} seconds.${why ? ` ${why[0].toUpperCase()}${why.slice(1)}.` : ''}` }), el('p', { className: 'vstate' }), el('label', { className: 'vhook' }, el('span', { textContent: 'Text on the video' }), hook), el('div', { className: 'vlangs' }, side('en', 'English'), side('ru', 'Русский')), el('details', { className: 'vwords' }, el('summary', { textContent: 'Check and fix the captions' }), el('div')),
+    el('div', { className: 'vtext' }, el('h2', { textContent: alone ? 'Strongest moment' : first ? '1. Strongest moment' : `${m.n}. ${m.why[0]}` }), el('p', { className: 'hint', textContent: `${clock(m.start)} to ${clock(m.end)}, ${Math.round(m.end - m.start)} seconds, about ${MB(sizeOf(m))}.${why ? ` ${why[0].toUpperCase()}${why.slice(1)}.` : ''}` }), el('p', { className: 'vstate' }), el('label', { className: 'vhook' }, el('span', { textContent: 'Text on the video' }), hook), el('div', { className: 'vlangs' }, side('en', 'English'), side('ru', 'Русский')), el('details', { className: 'vwords' }, el('summary', { textContent: 'Check and fix the captions' }), el('div')),
       el('div', { className: 'btnrow' }, el('button', { className: 'vone primary', textContent: m.saved ? 'Saved' : 'Save this clip', onclick: () => save([m]) }), el('button', { className: 'vedit', textContent: 'Edit more', title: 'Open this clip with its captions in the editor', onclick: () => { if (busy) return; const one = inEditor(m); close(); api.edit(A, [one]); } }))));
   texts(m); words(m); state(m); return m.card;
 }
@@ -170,17 +175,17 @@ function play(m) {
 }
 const down = (blob, name) => { const url = URL.createObjectURL(blob), a = el('a', { href: url, download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 30000); };
 async function save(items, all) {
-  if (busy) return; quiet(); busy = true; const c = run = new AbortController(), mine = job, base = api.cleanName(A.name.replace(/\.[^.]+$/, '')).slice(0, 60), bar = el('div'), note = el('span', { className: 'hint' }), skip = el('button', { textContent: 'Save without waiting', hidden: true }); root.classList.add('saving'); items.forEach(m => m.saved = false); let done = 0, wrong = null, go = false;
+  if (busy) return; quiet(); busy = true; const c = run = new AbortController(), mine = job, base = api.cleanName(A.name.replace(/\.[^.]+$/, '')).slice(0, 60), bar = el('div'), note = el('span', { className: 'hint' }), skip = el('button', { textContent: 'Save without waiting', hidden: true }); root.classList.add('saving'); items.forEach(m => m.saved = false); let done = 0, bytes = 0, wrong = null, go = false;
   skip.onclick = () => { go = true; wake(); }; $('.vfoot').replaceChildren(el('div', { className: 'vprog' }, el('div', { className: 'progress' }, bar), note), skip, el('button', { textContent: 'Stop', onclick: () => { c.abort(); wake(); } }));
   for (const m of [...items].sort((a, b) => a.n - b.n)) {
     const b = m.card.querySelector('.vone'), of = items.length > 1 ? `clip ${done + 1} of ${items.length}` : 'your clip', say = p => { bar.style.width = `${(done + p) / items.length * 100}%`; note.textContent = `Saving ${of}, ${Math.round(p * 100)}%`; b.textContent = `${Math.round(p * 100)}%`; }, noTitle = () => opt.title !== 'off' && !m.text && !bad && (writing ? known(m) : list.some(pending));
     while (!go && !c.signal.aborted && mine === job && (pending(m) || noTitle())) { note.textContent = pending(m) ? `Waiting for the captions of ${of}` : `Waiting for the title of ${of}`; skip.hidden = false; await new Promise(r => { sleepers.push(r); setTimeout(r, 1000); }); } skip.hidden = true; if (c.signal.aborted || mine !== job) break; say(0);
-    try { const blob = await saveClip(M, A.file, m, { clip: clipOf(m), fps: facts.fps, gain: gainOf(facts, m), signal: c.signal, onProgress: say }); down(blob, `${base}-viral-${m.n}.mp4`); m.saved = true; b.textContent = 'Saved'; done++; await new Promise(r => setTimeout(r, 350)); }
+    try { const blob = await saveClip(M, A.file, m, { clip: clipOf(m), fps: facts.fps, gain: gainOf(facts, m), bits: bitsOf(facts, m), signal: c.signal, onProgress: say }); down(blob, `${base}-viral-${m.n}.mp4`); m.saved = true; b.textContent = 'Saved'; done++; bytes += blob.size; await new Promise(r => setTimeout(r, 350)); }
     catch (e) { b.textContent = 'Save this clip'; if (e.code === 'stop') break; wrong = e; console.warn(e.message || e); break; }
   }
   if (mine !== job) return; busy = false; run = null; root.classList.remove('saving'); foot();
   if (wrong) { const rest = items.filter(m => !m.saved).map(inEditor); close(); api.record(A, rest); return; } // this browser can't do it the fast way: record while playing
   if (all && done === items.length && items.some(m => m.text)) down(new Blob(['\ufeff' + items.filter(m => m.text).map(m => `CLIP ${m.n}  (${base}-viral-${m.n}.mp4)\n\nEnglish\n${m.text.title.en}\n${m.text.about.en}\n\nРусский\n${m.text.title.ru}\n${m.text.about.ru}\n`).join('\n----------\n\n')], { type: 'text/plain' }), `${base}-titles.txt`);
-  api.toast(c.signal.aborted ? `Stopped. ${done} of ${items.length} saved.` : items.length > 1 ? `Saved all ${done} clips. Look in your Downloads folder.` : 'Saved. Look in your Downloads folder.', 5000);
+  api.toast(c.signal.aborted ? `Stopped. ${done} of ${items.length} saved.` : items.length > 1 ? `Saved all ${done} clips, ${MB(bytes)} together. Look in your Downloads folder.` : `Saved, ${MB(bytes)}. Look in your Downloads folder.`, 5000);
 }
 addEventListener('resize', () => { if (root && !root.classList.contains('hidden') && facts && $('.vgraph')) draw($('.vgraph')); });

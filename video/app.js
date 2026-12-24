@@ -647,7 +647,7 @@ function pickMime() { const c = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'vide
 let batch = null;
 function canExport() { if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { toast("This browser can't export video — please use Chrome or Edge"); return false; } return true; }
 function cleanName(v) { return (v || 'my-video').replace(/[^\w\- ]+/g, '').trim() || 'my-video'; }
-const QUALITY_SEL = `<div class="frow"><label>Quality</label><select name=q style="flex:1"><option value="1">1080p — best</option><option value="0.6667">720p — smaller file</option></select></div>`;
+const QUALITY_SEL = `<div class="frow"><label>Quality</label><select name=q style="flex:1"><option value="1">1080p, about 38 MB a minute</option><option value="0.6667">720p, about 23 MB a minute</option></select></div>`;
 function formatHint(mime) { const mp4 = mime.startsWith('video/mp4'); return `<div class="hint">Saves as <b style="color:#fff">${mp4 ? 'MP4' : 'WebM'}</b>.${mp4 ? '' : ' This browser can only save WebM — for MP4, use the newest Chrome or Edge.'}</div>`; }
 function exportDialog() {
   pause(); if (totalDur() < 0.1) { toast('Add something to the timeline first'); return; } if (!canExport()) return;
@@ -659,12 +659,12 @@ function exportDialog() {
 async function runExports(jobs, scale, mime) {
   ensureAudio(); if (!actx) { toast('Audio is not available in this browser'); return; }
   pause(); sel = null; renderInspector(); renderTimeline();
-  batch = { cancelled: false, i: 0, n: jobs.length, done: 0 };
+  batch = { cancelled: false, i: 0, n: jobs.length, done: 0, bytes: 0 };
   modal(jobs.length > 1 ? `Saving ${jobs.length} parts…` : 'Exporting…', `<div class="progress"><div id="expBar"></div></div><div class="hint" id="expTxt">Starting…</div><div class="hint">Keep this tab open and on screen.${jobs.length > 1 ? ' If the browser asks to allow downloading several files, press <b style="color:#fff">Allow</b>.' : ''}</div>`,
     [{ label: 'Cancel', cancel: true, onClick: () => { if (batch) batch.cancelled = true; if (exp) { exp.cancelled = true; finishPlaybackExport(); } } }]);
   for (let i = 0; i < jobs.length && !batch.cancelled; i++) { batch.i = i; await exportRange(scale, mime, jobs[i]); if (!batch.cancelled) batch.done++; await new Promise(r => setTimeout(r, 400)); }
   const b = batch; batch = null; if (Modal.open) Modal.close();
-  toast(b.cancelled ? `Export stopped — ${b.done} of ${b.n} saved` : (b.n > 1 ? `Saved all ${b.n} parts` : 'Video saved'), 4500);
+  toast(b.cancelled ? `Export stopped — ${b.done} of ${b.n} saved` : (b.n > 1 ? `Saved all ${b.n} parts` : 'Video saved') + `, ${Math.max(1, Math.round(b.bytes / 1e6))} MB`, 4500);
   if (!b.cancelled) dirty = false; T = 0; syncMedia(0, false); requestDraw(); updatePlayhead();
 }
 function exportRange(scale, mime, job) {
@@ -673,7 +673,7 @@ function exportRange(scale, mime, job) {
     const [W, H] = dims(scale), cv = document.createElement('canvas'); cv.width = W; cv.height = H; const ctx = cv.getContext('2d');
     const vs = cv.captureStream(30), dest = actx.createMediaStreamDestination(); master.connect(dest); try { master.disconnect(actx.destination); } catch (_) {}
     const ms = new MediaStream([...vs.getVideoTracks(), ...dest.stream.getAudioTracks()]);
-    let rec; try { rec = new MediaRecorder(ms, { mimeType: mime || undefined, videoBitsPerSecond: scale >= 1 ? 12e6 : 6e6, audioBitsPerSecond: 192000 }); } catch (_) { rec = new MediaRecorder(ms); }
+    let rec; try { rec = new MediaRecorder(ms, { mimeType: mime || undefined, videoBitsPerSecond: scale >= 1 ? 5e6 : 3e6, audioBitsPerSecond: 128000 }); } catch (_) { rec = new MediaRecorder(ms); }
     const chunks = []; rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
     exp = { cv, ctx, W, H, rec, chunks, dest, vs, t0: job.t0, t1: job.t1, mime: rec.mimeType || mime, name: job.name, cancelled: false };
     rec.onstop = () => { finishExport(); resolve(); };
@@ -691,7 +691,7 @@ function finishExport() {
   const e = exp; exp = null; if (!e) return;
   try { e.vs.getTracks().forEach(t => t.stop()); } catch (_) {}
   try { master.disconnect(e.dest); } catch (_) {} try { master.connect(actx.destination); } catch (_) {} master.gain.value = 1;
-  if (!e.cancelled && e.chunks.length) { const type = (e.mime || 'video/webm').split(';')[0], ext = type.includes('mp4') ? 'mp4' : 'webm', blob = new Blob(e.chunks, { type }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${e.name}.${ext}`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 8000); }
+  if (!e.cancelled && e.chunks.length) { const type = (e.mime || 'video/webm').split(';')[0], ext = type.includes('mp4') ? 'mp4' : 'webm', blob = new Blob(e.chunks, { type }); if (batch) batch.bytes += blob.size; const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${e.name}.${ext}`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 8000); }
 }
 
 /* ---------- auto shorts ---------- */
@@ -752,7 +752,7 @@ function viralTimeline(A, list) { // the chosen moments on the timeline, with th
 }
 async function openViral() {
   const A = viralAsset(); if (!A) { openFiles('viral'); return; } if (exp) return; pause(); $('#viralBar').classList.add('hidden');
-  try { viralPart = viralPart || await import('./viral.js?v=6'); } catch (_) { toast('This part could not load. Check your internet and press the button again.', 4500); return; }
+  try { viralPart = viralPart || await import('./viral.js?v=7'); } catch (_) { toast('This part could not load. Check your internet and press the button again.', 4500); return; }
   viralPart.open({ toast, cleanName, Modal, autoShorts: autoShortsDialog,
     edit: (A, list) => { viralTimeline(A, list); toast('Your clip is open with its captions. Undo brings the full video back.', 4500); },
     record: (A, list) => { if (!canExport()) return; viralTimeline(A, list); const base = cleanName(A.name.replace(/\.[^.]+$/, '')).slice(0, 60); runExports(seq().map((s, i) => ({ t0: s.start, t1: s.start + s.dur, name: `${base}-viral-${list[i].n}` })), 1, pickMime()); } }, A);
