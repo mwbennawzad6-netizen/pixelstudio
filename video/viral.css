@@ -3,6 +3,7 @@
 #viralBar{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:10px;max-width:calc(100% - 20px);padding:8px 8px 8px 14px;border-radius:12px;background:#0d0e10;border:1px solid var(--accent);box-shadow:0 10px 30px rgba(0,0,0,.5);font-size:14px}
 #viral{position:fixed;inset:0;z-index:90;background:var(--bg);display:grid;grid-template-rows:auto minmax(0,1fr) auto;font-size:14px}
 .vhead{display:flex;align-items:center;gap:12px;padding:10px 20px;background:var(--panel);border-bottom:1px solid var(--line)}
+#viral .vhead{overflow:visible;height:auto}html:has(#viral:not(.hidden)){overflow:hidden}
 .vhead h1{margin:0;font-size:18px;white-space:nowrap}.vname{flex:1;min-width:0;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vmain{overflow-y:auto;padding:20px}.vmain>*{max-width:1180px;margin-left:auto;margin-right:auto}
 .vwait{display:grid;gap:14px;max-width:460px!important;margin-top:16vh!important}.vwait h2{margin:0;font-size:20px}.vwait p{margin:0;color:var(--muted)}.vwait p b,.vwait p span{color:var(--text);font-weight:600}
