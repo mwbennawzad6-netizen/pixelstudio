@@ -22,7 +22,9 @@ env.backends.onnx.wasm.proxy = false;
 
 let vad = null, face = null; const ears = {}, files = {};
 const progress = p => { if (p && p.status === 'progress' && /\.onnx/.test(String(p.file || ''))) { files[p.name + p.file] = [p.loaded || 0, p.total || 0]; const v = Object.values(files); self.postMessage({ progress: true, loaded: v.reduce((a, b) => a + b[0], 0), total: v.reduce((a, b) => a + b[1], 0) }); } };
-const ear = size => ears[size] = ears[size] || pipeline('automatic-speech-recognition', `onnx-community/whisper-${size}_timestamped`, { dtype: 'q8', device: 'wasm', progress_callback: progress }).catch(e => { ears[size] = null; throw e; });
+// transformers.js 3.8.1 looks for the words in twice as many frames as there is sound (it forgets that Whisper halves them). In the empty half all numbers are equal, and then every word can land on the last frame.
+const inside = p => { const m = p.model, own = m._extract_token_timestamps; m._extract_token_timestamps = function (out, heads, n, step) { return own.call(this, out, heads, n ? Math.max(10, Math.min(1500, Math.ceil(n / 2))) : n, step); }; return p; };
+const ear = size => ears[size] = ears[size] || pipeline('automatic-speech-recognition', `onnx-community/whisper-${size}_timestamped`, { dtype: 'q8', device: 'wasm', progress_callback: progress }).then(inside).catch(e => { ears[size] = null; throw e; });
 
 const jobs = {
   // [[start, end], ...] in seconds

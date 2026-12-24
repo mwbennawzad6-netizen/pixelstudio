@@ -37,7 +37,7 @@ export async function saveClip(M, file, m, { clip, fps = 30, gain = 1, bits: rat
 /* ---------- listen: what is said, and when ---------- */
 let ear = null, asked = 0; const waiting = new Map();
 function ask(job, args) { // lib/hear.js works in the background
-  if (!ear) { const w = ear = new Worker(new URL('./lib/hear.js?v=4', import.meta.url), { type: 'module' }), fail = msg => { w.terminate(); if (ear === w) ear = null; for (const [, no] of waiting.values()) no(new Error(msg)); waiting.clear(); };
+  if (!ear) { const w = ear = new Worker(new URL('./lib/hear.js?v=5', import.meta.url), { type: 'module' }), fail = msg => { w.terminate(); if (ear === w) ear = null; for (const [, no] of waiting.values()) no(new Error(msg)); waiting.clear(); };
     w.onmessage = e => { const d = e.data; if (d.progress) { loading = d; return top(); } const p = waiting.get(d.id); if (!p) return; waiting.delete(d.id); loading = null; d.bad ? p[1](new Error(d.bad)) : p[0](d.ok); }; w.onerror = () => fail('the listener stopped'); w.stop = () => fail('stopped'); }
   return new Promise((yes, no) => { const id = ++asked; waiting.set(id, [yes, no]); ear.postMessage({ id, job, args }); });
 }
@@ -55,10 +55,15 @@ async function hear(m, lang) { // fills m.lines: phrases with the time of every 
   const cut = (a, b) => pcm.slice(Math.floor(a * RATE), Math.ceil(b * RATE)), groups = []; for (const [s, e] of parts) { const g = groups[groups.length - 1]; if (g && e - g[0] < 27 && s - g[1] < 4) g[1] = e; else for (let a = s; a < e; a += 27) groups.push([a, Math.min(e, a + 27)]); }
   if (lang === 'auto') { if (!spoken) { const g = [...groups].sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0], r = await ask('lang', { pcm: cut(...g) }); if (r.sure < .4) console.warn('language is not sure', JSON.stringify(r)); spoken = r.lang; list.forEach(texts); } lang = spoken; } else spoken = lang;
   const words = []; for (const [a, b] of groups) { const r = await ask('words', { pcm: cut(a, b), lang, size: lang === 'en' ? 'base' : 'small' }), txt = r.words.map(w => w.t).join('').trim(), got = []; for (const w of r.words) { const t = w.t.trim().replace(/^[-–—]+\s*/, ''); if (!t || w.a == null) continue; if (!/[\p{L}\p{N}]/u.test(t)) { if (got.length) got[got.length - 1].w += t; continue; } got.push({ w: t, a: a + w.a, b: a + Math.max(w.b == null ? w.a + .3 : w.b, w.a + .08) }); }
-    if (!got.length || GHOST.test(txt) || /^\W*(\[|♪|\(music)/i.test(txt) || new Set(got.map(w => w.w.toLowerCase())).size < got.length / 5 || got.length / (b - a) > 7) continue; words.push(...got); }
+    if (!got.length || GHOST.test(txt) || /^\W*(\[|♪|\(music)/i.test(txt) || new Set(got.map(w => w.w.toLowerCase())).size < got.length / 5 || got.length / (b - a) > 7) continue;
+    if (got.length > 3 && (new Set(got.map(w => w.a.toFixed(1))).size < got.length * .45 || got[got.length - 1].a > b + 1)) { console.warn('the times of the words were broken, sharing the time'); spread(got, parts, a, b); } words.push(...got); }
   for (const w of words) { const p = parts.find(([s, e]) => w.b > s && w.b <= e + .35); w.a = Math.max(w.a, Math.min(p ? p[0] : w.a, w.b - .1), w.b - 1.3); } // Whisper lets the first word after a pause begin inside the pause
   for (let i = 1; i < words.length; i++) if (words[i].a < words[i - 1].b) words[i - 1].b = Math.max(words[i - 1].a + .05, words[i].a);
   let cur = []; const push = () => { if (cur.length) m.lines.push({ words: cur }); cur = []; }; for (const w of fit(m, words, len)) { if (cur.length && (cur.length >= 9 || w.a - cur[cur.length - 1].b > .7)) push(); cur.push(w); if (/[.!?…؟]$/.test(w.w)) push(); } push();
+}
+function spread(words, parts, a, b) { // if the times of the words are broken, share the time in which somebody speaks between the words
+  const bits = parts.map(([s, e]) => [Math.max(a, s), Math.min(b, e)]).filter(([s, e]) => e > s), all = bits.reduce((n, [s, e]) => n + e - s, 0), size = words.reduce((n, w) => n + w.w.length + 2, 0), when = v => { for (const [s, e] of bits) { if (v <= e - s) return s + v; v -= e - s; } return bits[bits.length - 1][1]; };
+  let n = 0; for (const w of words) { w.a = when(n / size * all); n += w.w.length + 2; w.b = Math.max(w.a + .08, when(n / size * all - .01)); } return words;
 }
 function fit(m, w, len) { // no chopped sentences. w: all words, also the ones up to 6 seconds after the clip. Gives back the words that stay.
   const stop = q => /[.!?…؟]["'”»)\]]*$/.test(q.w), all = w.filter(q => q.a < len - .05); if (!all.length || m.saved || (playing && playing.m === m)) return all;
