@@ -40,11 +40,12 @@ How the site protects itself:
 
 ## For whoever edits the code
 
-`bubblereel/` has no build step. `app.js` runs the job, `engines.js` talks to the free services, `writer.js` makes the script, `film.js` draws and saves the video, `scenes.js` paints the backup scenes, `store.js` keeps finished videos in the browser. After changing a file, raise the `?v=` number where it is loaded. The photo editor is `index.html` + `app.js`, the video editor is `video/index.html` + `video/app.js`. Its Viral clips screen is `video/viral.js` + `video/viral.css`: it reads the loudness of the sound and the size of every video frame, picks the strongest parts, and cuts them with mediabunny. Nothing is uploaded.
+`bubblereel/` has no build step. `app.js` runs the job, `engines.js` talks to the free services, `writer.js` makes the script, `film.js` draws and saves the video, `scenes.js` paints the backup scenes, `store.js` keeps finished videos in the browser. After changing a file, raise the `?v=` number where it is loaded. The photo editor is `index.html` + `app.js`, the video editor is `video/index.html` + `video/app.js`. Its Viral clips screen: `video/moments.js` reads the loudness of the sound and the size of every video frame and picks the strongest parts, `video/lib/hear.js` (a web worker, built from `video/src/hear.js`) writes down the spoken words on the visitor's computer, `video/look.js` draws the clip (sharp picture, title, captions, zooms), and `video/viral.js` is the screen, asks the free AI writer for titles, and saves with mediabunny. Only the spoken words go to the writer, never the video.
 
 Only `lib/worker.js` (voice and depth) is bundled, from `src/worker.js`:
 
     npm i @huggingface/transformers@3.8.1 kokoro-js@1.2.1 esbuild
     npx esbuild src/worker.js --bundle --minify --format=esm --alias:onnxruntime-web=onnxruntime-web/wasm --alias:path=./empty.js --alias:fs/promises=./empty.js --alias:fs=./empty.js --alias:url=./empty.js --outfile=lib/worker.js
+    # the listener of Viral clips, with the same options, from video/src/hear.js to video/lib/hear.js
 
 (`empty.js` is a file with only `export default {}`.)

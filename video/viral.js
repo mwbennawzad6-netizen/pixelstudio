@@ -1,106 +1,25 @@
 /* © 2026 mwbennawzad6-netizen. All rights reserved. Do not copy: see https://mwbennawzad6-netizen.github.io/pixelstudio/terms/ */
-/* Viral clips: finds the strongest moments of a video by its sound and movement, on this computer, and saves each one as a vertical MP4.
-   1. measure()      reads the whole sound track (loudness every 0.05 s) and the size of every video frame (big = lots of movement). Nothing is played.
-   2. pickMoments()  turns that into one "energy" line and picks the best parts that don't overlap, starting and ending in a pause.
-   3. saveClip()     cuts, turns vertical and saves with mediabunny, faster than playing the video. app.js can record by playing if that fails. */
-const lib = () => import('../bubblereel/lib/mediabunny.min.js?v=1');
-const FINE = .05, STEP = .25, PER = Math.round(STEP / FINE);
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), stopped = () => Object.assign(new Error('stopped'), { code: 'stop' });
-const at = (arr, p) => { const s = Float32Array.from(arr).sort(); return s.length ? s[clamp(Math.floor(p * s.length), 0, s.length - 1)] : 0; };
+/* Viral clips, the whole job: find the strongest moments (moments.js), write down what is said (lib/hear.js, on this computer),
+   let the free AI writer make titles and descriptions, show everything, and save finished vertical videos (look.js draws them). */
+import { clamp, stopped, at, measure, pickMoments, hits, gainOf } from './moments.js?v=3';
+import { W, H, Look, layout, chunks, loadFonts } from './look.js?v=3';
+const lib = () => import('../bubblereel/lib/mediabunny.min.js?v=1'), RATE = 16000;
 
-/* ---------- 1. listen and watch ---------- */
-export async function measure(M, file, { signal, onProgress = () => {} } = {}) {
-  const input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
-  try {
-    const v = await input.getPrimaryVideoTrack(), a = await input.getPrimaryAudioTrack(), dur = await input.computeDuration();
-    if (!(dur > 0)) throw new Error('no length');
-    const nf = Math.ceil(dur / FINE) + 1, ns = Math.ceil(dur / STEP) + 1, pow = new Float64Array(nf), cnt = new Uint32Array(nf), bytes = new Float64Array(ns), seen = new Uint16Array(ns), keys = []; let heard = false, frames = 0;
-    if (v) for await (const p of new M.EncodedPacketSink(v).packets(undefined, undefined, { metadataOnly: true })) {
-      if (signal && signal.aborted) throw stopped(); frames++; const k = clamp(Math.floor(p.timestamp / STEP), 0, ns - 1);
-      if (p.type === 'key') keys.push(p.timestamp); else { bytes[k] += p.byteLength; seen[k]++; }
-      if (frames % 3000 === 0) { onProgress(.1 * clamp(p.timestamp / dur, 0, 1)); await new Promise(r => setTimeout(r)); }
-    }
-    onProgress(.1);
-    if (a && await a.canDecode()) { let tick = 0;
-      for await (const { buffer, timestamp } of new M.AudioBufferSink(a).buffers()) {
-        if (signal && signal.aborted) throw stopped();
-        const sr = buffer.sampleRate, L = buffer.getChannelData(0), R = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : L;
-        for (let i = 0; i < L.length; i += 4) { const k = Math.floor((timestamp + i / sr) / FINE); if (k < 0 || k >= nf) continue; const s = (L[i] + R[i]) / 2; pow[k] += s * s; cnt[k]++; }
-        heard = true; if (++tick % 60 === 0) { onProgress(.1 + .9 * clamp(timestamp / dur, 0, 1)); if (tick % 600 === 0) await new Promise(r => setTimeout(r)); }
-      }
-    }
-    onProgress(1); const db = new Float32Array(nf); for (let k = 0; k < nf; k++) db[k] = cnt[k] ? 10 * Math.log10(pow[k] / cnt[k] + 1e-9) : -90;
-    return { dur, db, heard, bytes, seen, keys, fps: frames / dur };
-  } finally { try { input.dispose(); } catch (_) {} }
-}
-
-/* ---------- 2. pick the moments ---------- */
-function smooth(x, sigma) { const r = Math.ceil(sigma * 3), w = [], out = new Float32Array(x.length); for (let i = -r; i <= r; i++) w.push(Math.exp(-i * i / (2 * sigma * sigma))); for (let i = 0; i < x.length; i++) { let s = 0, n = 0; for (let j = -r; j <= r; j++) { const k = i + j; if (k < 0 || k >= x.length) continue; s += x[k] * w[j + r]; n += w[j + r]; } out[i] = s / n; } return out; }
-export function energy(f) {
-  const ns = f.bytes.length, loud = new Float32Array(ns).fill(-90); f.db.forEach((d, k) => { const s = Math.min(ns - 1, Math.floor(k / PER)); if (d > loud[s]) loud[s] = d; });
-  // sound: how loud it is, and how much louder than the 20 seconds around it
-  const lo = at(loud, .2), hi = at(loud, .98), span = Math.max(14, hi - lo), heard = f.heard && hi > -60, level = loud.map(d => clamp((d - lo) / span, 0, 1)), burst = new Float32Array(ns);
-  if (heard) for (let i = 0; i < ns; i++) burst[i] = clamp((loud[i] - at(loud.subarray(Math.max(0, i - 40), i + 41), .5) - 3) / 12, 0, 1);
-  // movement: a video file spends more bytes on frames where a lot changes
-  const mb = new Float32Array(ns); let prev = 0; for (let i = 0; i < ns; i++) mb[i] = prev = f.seen[i] ? f.bytes[i] / f.seen[i] : prev; const med = at(mb.filter(x => x > 0), .5), moves = med > 0, sm = moves ? smooth(mb, 2) : mb, move = sm.map(x => moves ? clamp(.5 + Math.log2(Math.max(x, med / 64) / med) / 3, 0, 1) : .5);
-  // pauses: quiet for a while
-  const qlo = at(f.db, .05), thr = heard && hi - qlo > 10 ? qlo + .28 * (hi - qlo) : -999, dead = new Float32Array(ns); let from = -1;
-  for (let k = 0; k <= f.db.length; k++) { if (k < f.db.length && f.db[k] < thr) { if (from < 0) from = k; } else if (from >= 0) { if ((k - from) * FINE >= 1.2) for (let s = Math.floor(from / PER); s < Math.min(ns, k / PER); s++) dead[s] = 1; from = -1; } }
-  const e = smooth(level.map((l, i) => heard ? (moves ? .42 * l + .33 * burst[i] + .25 * move[i] : .56 * l + .44 * burst[i]) : move[i]), 3);
-  return { e, wide: smooth(e, 4), level, burst, move, dead, thr, heard, moves };
-}
-export function pickMoments(f, L) {
-  const E = f.E || (f.E = energy(f)), { e, wide, dead } = E, ns = Math.min(e.length, Math.floor(f.dur / STEP)), dur = f.dur;
-  const goal = dur < L * 1.25 ? ([45, 30, 20, 15, 10].find(x => x < L && x <= dur * .7) || dur) : L;
-  const pe = new Float64Array(ns + 1), pd = new Float64Array(ns + 1); for (let i = 0; i < ns; i++) { pe[i + 1] = pe[i] + e[i]; pd[i + 1] = pd[i] + dead[i]; }
-  const top = (a, b, x = wide) => { let m = 0; for (let i = Math.max(0, a | 0); i < Math.min(ns, b); i++) if (x[i] > m) m = x[i]; return m; };
-  const all = []; let sum = 0, num = 0;
-  for (const part of goal >= dur ? [1] : [1, .87, .75]) { const n = Math.max(4, Math.min(ns, Math.round(goal * part / STEP)));
-    for (let s = 0; s + n <= ns; s += 2) {
-      const score = .46 * (pe[s + n] - pe[s]) / n + .26 * top(s, s + n) + .16 * top(s + 2, s + 14, e) + .12 * top(s + n / 2, s + n) - .45 * Math.max(0, (pd[s + n] - pd[s]) / n - .12) + .02 * part;
-      all.push({ s, n, score }); sum += score; num++; } }
-  all.sort((a, b) => b.score - a.score); const mean = sum / Math.max(1, num), max = clamp(Math.floor(dur / (goal * 1.25)), 1, 10), got = [];
-  for (const c of all) { if (got.length >= max) break; if (got.length > 2 && c.score < mean + .3 * (all[0].score - mean)) break; if (got.every(g => c.s >= g.s + g.n - 2 || c.s + c.n <= g.s + 2)) got.push(c); }
-  // start and end in a pause or at a cut, so that no word is chopped
-  const gaps = f.keys.slice(1).map((k, i) => k - f.keys[i]), usual = at(gaps, .98), cuts = f.keys.filter((k, i) => i > 0 && gaps[i - 1] < usual - .12), floor = at(f.db, .05), range = Math.max(10, at(f.db, .9) - floor);
-  const quietAt = t => { const k = clamp(Math.round(t / FINE), 1, f.db.length - 2); return E.heard ? clamp(((f.db[k - 1] + f.db[k] + f.db[k + 1]) / 3 - floor) / range, 0, 1.4) : .5; };
-  const find = (a, b, want) => { let best = clamp(want, a, b), low = 9; for (let t = a; t <= b + 1e-6; t += FINE) { const c = quietAt(t) + Math.abs(t - want) * .07 - (cuts.some(k => Math.abs(k - t) < .04) ? .3 : 0); if (c < low) { low = c; best = t; } } return best; };
-  const list = got.map(g => ({ start: g.s * STEP, end: Math.min(dur, (g.s + g.n) * STEP), score: g.score })).sort((a, b) => a.start - b.start);
-  list.forEach((m, i) => {
-    const min = i ? list[i - 1].end : 0, next = i + 1 < list.length ? list[i + 1].start : dur;
-    if (m.start > .5) { const b = m.start + 1.5; let t = find(Math.max(min, m.start - 3), m.start + 1, m.start - .5); if (quietAt(t) < .28) { while (t < b && quietAt(t + FINE) < .28) t += FINE; t = Math.max(min, t - .1); } m.start = Math.max(0, t); } else m.start = min;
-    const last = Math.min(next, dur, m.start + goal); if (last >= dur - .4) { m.end = Math.min(dur, last); return; }
-    let t = find(Math.max(m.start + goal * .6, last - Math.min(6, goal * .2)), last, last - .5); if (quietAt(t) < .28) { const a = t - 1.5; while (t > a && quietAt(t - FINE) < .28) t -= FINE; t += .25; } m.end = Math.min(last, t);
-  });
-  // say why, in plain words
-  const avg = (x, a, b) => { let s = 0; for (let i = a; i < b; i++) s += x[i]; return s / Math.max(1, b - a); }, A = { l: avg(E.level, 0, ns), b: avg(E.burst, 0, ns), m: avg(E.move, 0, ns) }, best = Math.max(...list.map(m => m.score));
-  for (const m of list) {
-    const a = Math.floor(m.start / STEP), b = Math.min(ns, Math.ceil(m.end / STEP)), why = [], perMin = cuts.filter(c => c > m.start && c < m.end).length / Math.max(.2, (m.end - m.start) / 60), normal = cuts.length / (dur / 60);
-    if (E.heard && avg(E.burst, a, b) > A.b * 1.25 + .01) why.push(['Sudden loud moments', avg(E.burst, a, b) / (A.b + .02)]); if (E.heard && avg(E.level, a, b) > A.l + .05) why.push(['Loud part', 1 + (avg(E.level, a, b) - A.l) * 6]);
-    if (E.moves && avg(E.move, a, b) > A.m + .04) why.push(['Lots of movement', 1 + (avg(E.move, a, b) - A.m) * 8]); if (perMin > 8 && perMin > normal * 1.3) why.push(['Fast cuts', perMin / (normal + 1)]); if (top(a + 2, a + 12, e) > at(e, .9)) why.push(['Strong start', 1.3]);
-    m.why = why.sort((x, y) => y[1] - x[1]).slice(0, 2).map(w => w[0]); if (!m.why.length) m.why = [E.heard ? 'Few pauses' : 'Steady part'];
-    let p = a; for (let i = a; i < b; i++) if (wide[i] > wide[p]) p = i; m.peak = clamp(p * STEP, m.start + .2, m.end - .2); m.power = m.score / best;
-  }
-  list.sort((a, b) => b.score - a.score).forEach((m, i) => m.n = i + 1); return list;
-}
-
-/* ---------- 3. save ---------- */
-export async function saveClip(M, file, m, { fit = 'cover', fps = 30, signal, onProgress = () => {} } = {}) {
-  let last; const size = async () => { const i = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS }); try { const v = await i.getPrimaryVideoTrack(); return Math.min(await v.getDisplayWidth(), await v.getDisplayHeight()); } finally { try { i.dispose(); } catch (_) {} } };
-  const hd = await size() >= 1000, aac = await M.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 160000 });
-  for (const [W, H, rate, how] of [...(hd ? [[1080, 1920, 9e6, 'no-preference']] : []), [720, 1280, 5e6, 'no-preference'], [720, 1280, 5e6, 'prefer-software']]) {
-    if (signal && signal.aborted) throw stopped(); if (!await M.canEncodeVideo('avc', { width: W, height: H, bitrate: rate, hardwareAcceleration: how })) { last = last || new Error('no H.264 here'); continue; }
+/* ---------- save one clip ---------- */
+const soft = v => { const a = Math.abs(v); return a <= .8 ? v : Math.sign(v) * (.8 + .19 * Math.tanh((a - .8) / .19)); };
+export async function saveClip(M, file, m, { clip, fps = 30, gain = 1, signal, onProgress = () => {} }) {
+  const aac = await M.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 192000 }), dur = m.end - m.start, smooth = fps > 33 && await M.canEncodeVideo('avc', { width: W, height: H, bitrate: 20e6, hardwareAcceleration: 'prefer-hardware' }), rate = smooth ? 20e6 : 14e6; let last;
+  for (const [k, bits, how, sharpen] of [[1, rate, 'no-preference', true], [1, rate, 'no-preference', false], [1, 10e6, 'prefer-software', false], [2 / 3, 8e6, 'prefer-software', false]]) {
+    if (signal && signal.aborted) throw stopped(); const w = W * k, h = H * k; if (!await M.canEncodeVideo('avc', { width: w, height: h, bitrate: bits, hardwareAcceleration: how })) { last = last || new Error('no H.264 here'); continue; }
     const input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS }), output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() }); let conv, off;
     try {
-      const video = { codec: 'avc', bitrate: rate, keyFrameInterval: 2, hardwareAcceleration: how, forceTranscode: true, alpha: 'discard', ...(fps > 32 ? { frameRate: 30 } : {}) };
-      if (fit === 'cover') Object.assign(video, { width: W, height: H, fit: 'cover' });
-      else { // the whole picture, with a soft blurred copy of it behind
-        const cv = new OffscreenCanvas(W, H), x = cv.getContext('2d', { alpha: false }), s1 = new OffscreenCanvas(27, 48), a = s1.getContext('2d', { alpha: false }), s2 = new OffscreenCanvas(108, 192), b = s2.getContext('2d', { alpha: false });
-        Object.assign(video, { processedWidth: W, processedHeight: H, process: s => {
-          const w = s.displayWidth, h = s.displayHeight, big = Math.max(27 / w, 48 / h), k = Math.min(W / w, H / h); a.imageSmoothingQuality = b.imageSmoothingQuality = 'high'; s.draw(a, (27 - w * big) / 2, (48 - h * big) / 2, w * big, h * big);
-          b.drawImage(s1, 0, 0, 108, 192); x.drawImage(s2, 0, 0, W, H); x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(0, 0, W, H); s.draw(x, Math.round((W - w * k) / 2), Math.round((H - h * k) / 2), Math.round(w * k), Math.round(h * k)); return cv; } });
-      }
-      conv = await M.Conversion.init({ input, output, tracks: 'primary', trim: { start: m.start, end: m.end }, video, audio: aac ? { codec: 'aac', bitrate: 160000, sampleRate: 48000, numberOfChannels: 2, forceTranscode: true } : {}, tags: () => ({}), showWarnings: false });
+      const cv = new OffscreenCanvas(w, h), x = cv.getContext('2d', { alpha: false }), look = new Look({ sharpen });
+      const video = { codec: 'avc', bitrate: bits, keyFrameInterval: 2, hardwareAcceleration: how, forceTranscode: true, alpha: 'discard', processedWidth: w, processedHeight: h, ...(fps > 33 && !smooth ? { frameRate: 30 } : fps > 61 ? { frameRate: 60 } : {}),
+        process: s => { look.paint(x, k, { w: s.displayWidth, h: s.displayHeight, draw: (c, ...a) => s.draw(c, ...a) }, s.timestamp, clip); return cv; } };
+      const sound = { codec: 'aac', bitrate: 192000, sampleRate: 48000, numberOfChannels: 2, forceTranscode: true, process: s => { // the same loudness for every clip, and no click at the start and the end
+        const n = s.numberOfFrames, ch = s.numberOfChannels, data = new Float32Array(n * ch), one = new Float32Array(n); for (let c = 0; c < ch; c++) { s.copyTo(one, { planeIndex: c, format: 'f32-planar' }); for (let i = 0; i < n; i++) { const t = s.timestamp + i / s.sampleRate; data[i * ch + c] = soft(one[i] * gain) * clamp(t / .02, 0, 1) * clamp((dur - t) / .15, 0, 1); } }
+        return new M.AudioSample({ data, format: 'f32', numberOfChannels: ch, sampleRate: s.sampleRate, timestamp: s.timestamp }); } };
+      conv = await M.Conversion.init({ input, output, tracks: 'primary', trim: { start: m.start, end: m.end }, video, audio: aac ? sound : {}, tags: () => ({}), showWarnings: false });
       const lost = conv.discardedTracks.filter(d => d.reason !== 'discarded_by_user'); if (!conv.isValid || lost.length) throw new Error('cannot convert: ' + lost.map(d => d.track.type + ' ' + d.reason).join(', '));
       off = () => { conv.cancel().catch(() => {}); }; if (signal) signal.addEventListener('abort', off, { once: true }); conv.onProgress = p => onProgress(p); await conv.execute(); onProgress(1);
       return new Blob([output.target.buffer], { type: 'video/mp4' });
@@ -110,62 +29,153 @@ export async function saveClip(M, file, m, { fit = 'cover', fps = 30, signal, on
   throw last || new Error('cannot save');
 }
 
+/* ---------- listen: what is said, and when ---------- */
+let ear = null, asked = 0; const waiting = new Map();
+function ask(job, args) { // lib/hear.js works in the background
+  if (!ear) { const w = ear = new Worker(new URL('./lib/hear.js?v=3', import.meta.url), { type: 'module' }), fail = msg => { w.terminate(); if (ear === w) ear = null; for (const [, no] of waiting.values()) no(new Error(msg)); waiting.clear(); };
+    w.onmessage = e => { const d = e.data; if (d.progress) { loading = d; return top(); } const p = waiting.get(d.id); if (!p) return; waiting.delete(d.id); loading = null; d.bad ? p[1](new Error(d.bad)) : p[0](d.ok); }; w.onerror = () => fail('the listener stopped'); w.stop = () => fail('stopped'); }
+  return new Promise((yes, no) => { const id = ++asked; waiting.set(id, [yes, no]); ear.postMessage({ id, job, args }); });
+}
+async function soundOf(a, b) { // 16 kHz mono sound of a part of the video
+  const input = new M.Input({ source: new M.BlobSource(A.file), formats: M.ALL_FORMATS });
+  try { const tr = await input.getPrimaryAudioTrack(); if (!tr || !await tr.canDecode()) return null; let buf = null, rate = 0;
+    for await (const { buffer, timestamp } of new M.AudioBufferSink(tr).buffers(a, b)) { if (!buf) { rate = buffer.sampleRate; buf = new Float32Array(Math.ceil((b - a) * rate)); } const L = buffer.getChannelData(0), R = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : L; let k = Math.round((timestamp - a) * rate); for (let i = 0; i < L.length; i++, k++) if (k >= 0 && k < buf.length) buf[k] = (L[i] + R[i]) / 2; }
+    if (!buf) return null; const x = new OfflineAudioContext(1, Math.ceil((b - a) * RATE), RATE), ab = x.createBuffer(1, buf.length, rate), src = x.createBufferSource(); ab.copyToChannel(buf, 0); src.buffer = ab; src.connect(x.destination); src.start(); return (await x.startRendering()).getChannelData(0).slice();
+  } finally { try { input.dispose(); } catch (_) {} }
+}
+// Whisper sometimes "hears" these in noise. They are never what somebody said in the video.
+const GHOST = /^\W*(thank(s| you)( so much| very much)?( for (watching|listening))?|please subscribe.*|subscribe|bye( bye)?|you|субтитры.*|продолжение следует|редактор субтитров.*|спасибо за (просмотр|внимание)|подписывайтесь.*|ترجمة.*|اشترك.*|شكرا( للمشاهدة| على المشاهدة)?|altyazı.*|izlediğiniz için teşekkür.*)\W*$/iu;
+async function hear(m, lang) { // fills m.lines: phrases with the time of every word, counted from the start of the clip
+  const pcm = await soundOf(m.start, m.end); m.lines = []; if (!pcm) return; const { parts } = await ask('speech', { pcm }), talk = parts.reduce((a, [s, e]) => a + e - s, 0); if (talk < .9) return;
+  const cut = (a, b) => pcm.slice(Math.floor(a * RATE), Math.ceil(b * RATE)), groups = []; for (const [s, e] of parts) { const g = groups[groups.length - 1]; if (g && e - g[0] < 27 && s - g[1] < 4) g[1] = e; else for (let a = s; a < e; a += 27) groups.push([a, Math.min(e, a + 27)]); }
+  if (lang === 'auto') { if (!spoken) { const g = [...groups].sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0], r = await ask('lang', { pcm: cut(...g) }); if (r.sure < .4) console.warn('language is not sure', JSON.stringify(r)); spoken = r.lang; list.forEach(texts); } lang = spoken; } else spoken = lang;
+  const words = []; for (const [a, b] of groups) { const r = await ask('words', { pcm: cut(a, b), lang, size: lang === 'en' ? 'base' : 'small' }), txt = r.words.map(w => w.t).join('').trim(), got = r.words.filter(w => w.t.trim() && w.a != null).map(w => ({ w: w.t.trim(), a: a + w.a, b: a + Math.max(w.b == null ? w.a + .3 : w.b, w.a + .08) }));
+    if (!got.length || GHOST.test(txt) || /^\W*(\[|♪|\(music)/i.test(txt) || new Set(got.map(w => w.w.toLowerCase())).size < got.length / 5 || got.length / (b - a) > 7) continue; words.push(...got); }
+  for (let i = 1; i < words.length; i++) if (words[i].a < words[i - 1].b) words[i - 1].b = Math.max(words[i - 1].a + .05, words[i].a);
+  let cur = []; const push = () => { if (cur.length) m.lines.push({ words: cur }); cur = []; }; for (const w of words) { if (cur.length && (cur.length >= 9 || w.a - cur[cur.length - 1].b > .7)) push(); cur.push(w); if (/[.!?…؟]$/.test(w.w)) push(); } push();
+}
+const said = m => (m.lines || []).map(l => l.words.map(w => w.w).join(' ')).join(' ').trim(), pending = m => opt.lang !== 'off' && (m.hear === 'wait' || m.hear === 'busy');
+async function listen() { // clip by clip, the strongest first
+  if (listening) return; listening = true; const mine = job; oops = '';
+  while (mine === job) { const m = opt.lang === 'off' ? null : list.find(m => m.hear === 'wait'); if (!m) break; const lang = opt.lang; m.hear = 'busy'; top(); state(m);
+    try { await hear(m, lang); if (mine !== job) return; m.caps = null; m.hear = lang !== opt.lang ? 'wait' : m.lines.length ? 'done' : 'none'; }
+    catch (e) { if (mine !== job) return; console.warn('captions failed', e.message || e); m.hear = 'fail'; for (const o of list) if (o.hear === 'wait') { o.hear = 'fail'; state(o); } oops = 'The captions could not be made. Check your internet.'; }
+    words(m); face(m); state(m); wake(); }
+  if (mine === job) { listening = false; top(); write(); }
+}
+
+/* ---------- titles, descriptions and hashtags ---------- */
+const TASK = `You write the texts for Shorts, Reels and TikTok clips that were cut from one longer video. Think briefly. Answer with JSON only: {"clips":[{"n":1,"hook":{"en":"...","ru":"..."},"title":{"en":"...","ru":"..."},"about":{"en":"...","ru":"..."},"tags":["..."]}]}
+hook: the words shown on the video, 3 to 7 words, so that people want to see what happens. title: under 60 characters, makes people curious. about: 1 or 2 short sentences, the last one asks the viewers something. tags: 5 hashtags without spaces that people really search for.
+Be honest: use only what the words of the clip and the owner say. Never invent names, numbers or events. No ALL CAPS, no emojis in hook. Every clip gets different texts. "ru" is natural Russian, not word-for-word.`;
+const tidy = s => String(s || '').replace(/\s+/g, ' ').trim(), pair = o => ({ en: tidy(o && o.en), ru: tidy(o && o.ru) }), known = m => !!tidy(opt.about) || said(m).split(' ').length > 5;
+async function write(again) {
+  if (writing) { rewrite = rewrite || !!again; return; } const need = list.filter(m => known(m) && !pending(m) && (again || (!m.text && (m.tries || 0) < 2))); if (!need.length || (!again && list.some(pending))) { wake(); return top(); }
+  const mine = job, me = writing = new AbortController(); bad = ''; top(); need.forEach(m => { m.tries = (m.tries || 0) + 1; state(m); });
+  try {
+    const { askWriter } = await import('../bubblereel/engines.js?v=11'), user = `The owner says the video is about: ${tidy(opt.about) || '(nothing written)'}\n` + need.map(m => `Clip ${m.n}, ${Math.round(m.end - m.start)} seconds, ${m.why.join(', ').toLowerCase()}. Spoken words: ${said(m) ? JSON.stringify(said(m).slice(0, 700)) : 'none'}`).join('\n');
+    const got = await askWriter(TASK, user, { signal: me.signal, patience: 50000, max: 130000, check: j => { const c = (Array.isArray(j.clips) ? j.clips : []).map(c => ({ n: +c.n, hook: pair(c.hook), title: pair(c.title), about: pair(c.about), tags: (Array.isArray(c.tags) ? c.tags : []).map(t => '#' + String(t).replace(/[^\p{L}\p{N}_]/gu, '').toLowerCase()).filter(t => t.length > 2).slice(0, 6) })).filter(c => c.title.en && c.title.ru); if (c.length < need.length * .6) throw Object.assign(new Error('not every clip'), { code: 'bad' }); return c; } });
+    if (mine !== job) return; for (const m of need) { const c = got.find(c => c.n === m.n); if (!c) continue; const tags = [...new Set(['#shorts', ...c.tags])].join(' '); m.text = { hook: c.hook, title: c.title, about: { en: `${c.about.en}\n${tags}`, ru: `${c.about.ru}\n${tags}` } }; m.hook = null; texts(m); face(m); }
+  } catch (e) { if (mine !== job || me.signal.aborted) return; console.warn('titles failed', e.message || e); bad = 'The free writer is busy. Press "Write titles" again in a minute.'; }
+  finally { if (writing === me) writing = null; if (mine === job) { const more = rewrite; rewrite = false; list.forEach(state); wake(); top(); if (more) write(true); else if (!bad) write(); } }
+}
+
 /* ---------- the screen ---------- */
-let M = null, api = null, A = null, facts = null, list = [], L = 60, fit = 'cover', run = null, root = null, busy = false, playing = null; const kept = new Map();
-const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }, $ = s => root.querySelector(s);
+let M = null, api = null, A = null, facts = null, list = [], lists = {}, L = 60, run = null, root = null, busy = false, playing = null, job = 0, spoken = '', listening = false, writing = null, rewrite = false, loading = null, oops = '', bad = '', sleepers = []; const kept = new Map(), easel = new Look();
+const opt = { pic: 'sharp', lang: 'auto', title: 'auto', zoom: true, about: '' }; try { Object.assign(opt, JSON.parse(localStorage.getItem('viral.look') || '{}'), { about: '' }); } catch (_) {}
+const remember = () => { try { localStorage.setItem('viral.look', JSON.stringify({ pic: opt.pic, lang: opt.lang, title: opt.title, zoom: opt.zoom })); } catch (_) {} }, wake = () => { const s = sleepers; sleepers = []; s.forEach(f => f()); };
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; }, $ = s => root.querySelector(s);
 const clock = t => { t = Math.round(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`; };
-export function close() { if (run) run.abort(); run = null; busy = false; quiet(); if (root) root.classList.add('hidden'); if (api) { api.Modal.open = false; api.Modal.cancel = () => {}; } }
+const hookOf = m => opt.title === 'off' ? '' : m.hook != null ? m.hook : m.text ? m.text.hook[opt.title !== 'auto' ? opt.title : spoken === 'ru' ? 'ru' : 'en'] : '';
+const clipOf = m => { if (!m.caps) m.caps = chunks((m.lines || []).flatMap(l => l.words)); if (!m.beats) m.beats = hits(facts, m); return { pic: opt.pic, title: tidy(hookOf(m)), caps: opt.lang === 'off' ? [] : m.caps, beats: opt.zoom ? m.beats : [], dur: m.end - m.start }; };
+export function close() { job++; if (run) run.abort(); if (writing) writing.abort(); run = writing = null; busy = listening = false; for (const k in lists) for (const m of lists[k]) if (m.hear === 'busy') m.hear = 'wait'; wake(); quiet(); if (ear) ear.stop(); if (root) root.classList.add('hidden'); if (api) { api.Modal.open = false; api.Modal.cancel = () => {}; } }
 export async function open(theApi, asset) {
   api = theApi; if (!root) { root = el('section', { id: 'viral', className: 'hidden' }); root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'Viral clips'); document.body.append(root); }
-  if (run) run.abort(); if (A !== asset) { A = asset; facts = null; list = []; }
-  api.Modal.open = true; api.Modal.cancel = () => { if (!busy) close(); }; root.classList.remove('hidden'); frame(); if (facts) return results();
+  if (run) run.abort(); job++; listening = false; if (A !== asset) { A = asset; facts = null; list = []; lists = {}; spoken = ''; kept.clear(); const n = A.name.replace(/\.[^.]+$/, '').replace(/[_\-.]+/g, ' ').trim(); opt.about = / /.test(n) && /\p{L}{3}/u.test(n) && !/^(vid|img|mov|pxl|dsc|video|movie|screen|record|whatsapp|snapchat|untitled|my video)|\d{5}/i.test(n) ? n.slice(0, 80) : ''; }
+  api.Modal.open = true; api.Modal.cancel = () => { if (!busy) close(); }; root.classList.remove('hidden');
+  root.replaceChildren(el('header', { className: 'vhead' }, el('h1', { textContent: 'Viral clips' }), el('span', { className: 'vname', textContent: A.name }), el('button', { className: 'ib', textContent: '✕', title: 'Close', onclick: () => { if (!busy) close(); } })), el('div', { className: 'vmain' }), el('footer', { className: 'vfoot' })); if (facts) return results();
   const c = run = new AbortController(), bar = el('div'), pct = el('b', { textContent: '0%' });
   $('.vmain').replaceChildren(el('div', { className: 'vwait' }, el('h2', { textContent: 'Looking for the strongest moments' }), el('div', { className: 'progress' }, bar), el('p', {}, pct, ' of ', el('span', { textContent: clock(A.duration) }), ' checked. The video stays on your computer.'))); $('.vfoot').replaceChildren(el('button', { textContent: 'Cancel', onclick: close }));
   try {
-    M = M || await lib(); const f = await measure(M, A.file, { signal: c.signal, onProgress: p => { bar.style.width = `${p * 100}%`; pct.textContent = `${Math.round(p * 100)}%`; } }); if (run !== c) return; run = null; facts = f; results();
+    loadFonts().then(() => faces()); M = M || await lib(); const f = await measure(M, A.file, { signal: c.signal, onProgress: p => { bar.style.width = `${p * 100}%`; pct.textContent = `${Math.round(p * 100)}%`; } }); if (run !== c) return; run = null; facts = f; results();
   } catch (e) { if (run !== c || e.code === 'stop') return; run = null; console.warn(e);
     $('.vmain').replaceChildren(el('div', { className: 'vwait' }, el('h2', { textContent: 'This video could not be read' }), el('p', { textContent: 'Its format is unusual. Try an MP4 file, or use Auto Shorts, which cuts any video that plays here into equal parts.' })));
     $('.vfoot').replaceChildren(el('button', { textContent: 'Close', onclick: close }), el('button', { className: 'primary', textContent: 'Open Auto Shorts', onclick: () => { close(); api.autoShorts(); } })); }
 }
-function frame() { root.replaceChildren(el('header', { className: 'vhead' }, el('h1', { textContent: 'Viral clips' }), el('span', { className: 'vname', textContent: A.name }), el('button', { className: 'ib', textContent: '✕', title: 'Close', onclick: () => { if (!busy) close(); } })), el('div', { className: 'vmain' }), el('footer', { className: 'vfoot' })); }
-const seg = (label, opts, now, set) => { const box = el('div', { className: 'seg' }); for (const [v, name] of opts) box.append(el('button', { textContent: name, className: v === now ? 'on' : '', onclick: () => { if (!busy && v !== now) set(v); } })); return el('div', { className: 'vpick' }, el('span', { textContent: label }), box); };
+const seg = (label, opts, now, set) => { const box = el('div', { className: 'seg' }); for (const [v, name] of opts) box.append(el('button', { textContent: name, className: v === now ? 'on' : '', onclick: e => { if (busy) return; for (const b of box.children) b.classList.toggle('on', b === e.target); set(v); } })); return el('div', { className: 'vpick' }, el('span', { textContent: label }), box); };
+const pick = (label, opts, now, set) => { const s = el('select', { onchange: () => set(s.value) }); for (const [v, name] of opts) s.append(el('option', { value: v, textContent: name })); s.value = now; return el('label', { className: 'vpick' }, el('span', { textContent: label }), s); };
+function setLang(v) { const was = opt.lang; opt.lang = v; remember(); if (v !== 'off' && v !== was && !(was === 'off' && list.every(m => m.lines))) { spoken = ''; for (const k in lists) for (const m of lists[k]) { if (m.hear !== 'busy') m.hear = 'wait'; m.lines = m.caps = null; } } oops = ''; list.forEach(m => { words(m); state(m); }); faces(); top(); if (v !== 'off') listen(); else write(); }
 function results() {
-  quiet(); list = pickMoments(facts, L); const graph = el('canvas', { className: 'vgraph', title: 'The energy of your video. The bright parts are your clips.' }), grid = el('div', { className: 'vgrid' }), E = facts.E;
-  $('.vmain').replaceChildren(graph, el('div', { className: 'vtools' }, seg('Length', [[15, '15 s'], [30, '30 s'], [60, '60 s']], L, v => { L = v; results(); }), seg('Picture', [['cover', 'Fill the screen'], ['contain', 'Whole picture']], fit, v => { fit = v; results(); }), el('p', { className: 'hint', textContent: E.heard || E.moves ? `Picked by ${E.heard ? 'sound' : ''}${E.heard && E.moves ? ' and ' : ''}${E.moves ? 'movement' : ''}. It can't understand the words, so watch each clip before you post it.` : 'This video has no sound and no movement to compare, so these are just parts of it.' })), grid);
-  for (const m of list) grid.append(card(m)); draw(graph); posters(); foot();
+  quiet(); list = lists[L] = lists[L] || pickMoments(facts, L).map(m => ({ ...m, hear: 'wait' })); const graph = el('canvas', { className: 'vgraph', title: 'The energy of your video. The bright parts are your clips.' }), about = el('input', { type: 'text', value: opt.about, maxLength: 160, placeholder: 'For example: my best tank battles in War Thunder', oninput: () => { opt.about = about.value; } });
+  const go = el('button', { textContent: 'Write titles', className: 'vwrite', onclick: () => { if (busy) return; if (!list.some(known)) { about.focus(); return; } write(true); } }); about.onkeydown = e => { if (e.key === 'Enter') go.click(); };
+  $('.vmain').replaceChildren(graph, el('div', { className: 'vtools' },
+    seg('Length', [[15, '15 s'], [30, '30 s'], [60, '60 s']], L, v => { if (v === L) return; L = v; results(); }), seg('Picture', [['sharp', 'Sharp'], ['whole', 'Whole picture'], ['fill', 'Fill the screen']], opt.pic, v => { opt.pic = v; remember(); faces(); }),
+    pick('Captions', [['auto', 'Find the language'], ['en', 'English'], ['ru', 'Русский'], ['ar', 'العربية'], ['tr', 'Türkçe'], ['fa', 'فارسی'], ['de', 'Deutsch'], ['fr', 'Français'], ['es', 'Español'], ['off', 'No captions']], opt.lang, setLang),
+    pick('Text on the video', [['auto', 'Automatic'], ['en', 'English'], ['ru', 'Русский'], ['off', 'No text']], opt.title, v => { opt.title = v; remember(); list.forEach(texts); faces(); }), el('label', { className: 'vpick' }, el('input', { type: 'checkbox', checked: opt.zoom, onchange: e => { opt.zoom = e.target.checked; remember(); } }), 'Small zooms on loud moments')),
+    el('div', { className: 'vabout' }, el('label', {}, el('span', { textContent: 'What is this video about? The AI needs it for good titles.' }), about), go), el('p', { className: 'vtop', id: 'vtop' }), el('div', { className: 'vlist' }, ...list.map(card)));
+  draw(graph); faces(); posters(); foot(); top(); if (opt.lang === 'off') write(); else listen();
 }
-function foot() { const n = list.length; $('.vfoot').replaceChildren(el('span', { className: 'hint', id: 'vnote', textContent: n > 1 ? 'If the browser asks to download several files, press Allow.' : '' }), el('button', { className: 'primary vsave', textContent: n > 1 ? `Save all ${n} clips` : 'Save this clip', onclick: () => save(list) })); }
+function top() { // one line that says what is going on
+  if (!root || !facts || !$('#vtop')) return; const p = $('#vtop'), mb = b => Math.round(b / 1e6), i = list.filter(m => !pending(m)).length + 1; p.replaceChildren(); p.className = 'vtop';
+  if (list.some(pending) && listening) p.append(loading && loading.total > 3e6 && loading.loaded < loading.total ? `Getting the free caption helper: ${mb(loading.loaded)} of ${mb(loading.total)} MB. Only the first time.` : `Listening to clip ${Math.min(i, list.length)} of ${list.length} to make the captions. You can already play the clips.`);
+  else if (writing) p.append('The free AI is writing titles and descriptions from the words in your clips. This takes about a minute. The video itself stays on your computer.');
+  else if (oops) { p.classList.add('bad'); p.append(oops + ' ', el('button', { textContent: 'Try again', onclick: () => { list.forEach(m => { if (m.hear === 'fail') m.hear = 'wait'; }); listen(); } })); }
+  else if (bad) { p.classList.add('bad'); p.append(bad); }
+  else if (!list.some(m => m.text)) p.append('Nobody speaks in these clips. Write above what the video is about, press "Write titles", and the AI makes the texts.');
+  else p.append(`Ready. The moments were picked by ${facts.E.heard ? 'sound' : ''}${facts.E.heard && facts.E.moves ? ' and ' : ''}${facts.E.moves ? 'movement' : ''}, and a machine wrote the texts, so check each clip before you post it.`);
+}
+function foot() { const n = list.length; $('.vfoot').replaceChildren(el('span', { className: 'hint', id: 'vnote', textContent: n > 1 ? 'If the browser asks to download several files, press Allow.' : '' }), el('button', { className: 'primary vsave', textContent: n > 1 ? `Save all ${n} clips` : 'Save this clip', onclick: () => save(list, true) })); }
 function card(m) {
-  const pic = el('div', { className: 'vpic' + (fit === 'contain' ? ' whole' : '') }, el('canvas', { className: 'vback' }), el('canvas'), el('button', { className: 'vplay', title: 'Play this clip', innerHTML: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>', onclick: () => play(m) }), el('i', { className: 'vbar' }));
-  m.card = el('article', { className: 'vcard' }, pic, el('div', { className: 'vinfo' }, el('b', { textContent: m.n === 1 && list.length > 1 ? '1. Strongest moment' : `${m.n}. ${m.why[0]}` }), el('span', { textContent: `${clock(m.start)} to ${clock(m.end)}, ${Math.round(m.end - m.start)} seconds` }), el('span', { className: 'hint', textContent: m.n === 1 && list.length > 1 ? m.why.join(', ') : m.why[1] || '' })),
-    el('div', { className: 'btnrow' }, el('button', { className: 'vone', textContent: m.saved ? 'Saved' : 'Save', onclick: () => save([m]) }), el('button', { textContent: 'Edit', title: 'Open only this clip in the editor', onclick: () => { if (busy) return; const x = m; close(); api.edit(A, [x], fit); } }))); return m.card;
+  const field = (k, lang) => { const i = el(k === 'title' ? 'input' : 'textarea', { ...(k === 'title' ? { type: 'text', maxLength: 100 } : {}), className: `v-${k}-${lang}`, placeholder: k === 'title' ? 'Title' : 'Description and hashtags', oninput: () => { m.text = m.text || { hook: pair(), title: pair(), about: pair() }; m.text[k][lang] = i.value; } }); return i; };
+  const copy = (k, lang) => el('button', { textContent: k === 'title' ? 'Copy title' : 'Copy description', onclick: async e => { const b = e.currentTarget, was = k === 'title' ? 'Copy title' : 'Copy description', i = m.card.querySelector(`.v-${k}-${lang}`); if (!i.value) return; try { await navigator.clipboard.writeText(i.value); } catch (_) { i.focus(); i.select(); document.execCommand('copy'); } b.textContent = 'Copied'; setTimeout(() => b.textContent = was, 1300); } });
+  const side = (lang, name) => el('div', { className: 'vlang' }, el('h3', { textContent: name }), field('title', lang), field('about', lang), el('div', { className: 'btnrow' }, copy('title', lang), copy('about', lang)));
+  const hook = el('input', { type: 'text', className: 'v-hook', maxLength: 80, dir: 'auto', placeholder: 'Text on the video', oninput: () => { m.hook = hook.value; face(m); } }), first = m.n === 1 && list.length > 1, why = m.why.join(', ').toLowerCase();
+  m.card = el('article', { className: 'vclip' }, el('div', { className: 'vpic' }, el('canvas', { width: 540, height: 960 }), el('button', { className: 'vplay', title: 'Play this clip', innerHTML: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>', onclick: () => play(m) }), el('i', { className: 'vbar' })),
+    el('div', { className: 'vtext' }, el('h2', { textContent: first ? '1. Strongest moment' : `${m.n}. ${m.why[0]}` }), el('p', { className: 'hint', textContent: `${clock(m.start)} to ${clock(m.end)}, ${Math.round(m.end - m.start)} seconds. ${why[0].toUpperCase()}${why.slice(1)}.` }), el('p', { className: 'vstate' }), el('label', { className: 'vhook' }, el('span', { textContent: 'Text on the video' }), hook), el('div', { className: 'vlangs' }, side('en', 'English'), side('ru', 'Русский')), el('details', { className: 'vwords' }, el('summary', { textContent: 'Check and fix the captions' }), el('div')),
+      el('div', { className: 'btnrow' }, el('button', { className: 'vone primary', textContent: m.saved ? 'Saved' : 'Save this clip', onclick: () => save([m]) }), el('button', { className: 'vedit', textContent: 'Edit more', title: 'Open this clip with its captions in the editor', onclick: () => { if (busy) return; const one = inEditor(m); close(); api.edit(A, [one]); } }))));
+  texts(m); words(m); state(m); return m.card;
+}
+const inEditor = m => { const c = clipOf(m), y = layout(c.pic, A.w, A.h); return { n: m.n, start: m.start, end: m.end, clip: c, titleY: y.title / H, capsY: y.caps / H, midY: (y.box[1] + y.box[3] / 2) / H, full: y.full }; };
+function texts(m) { if (!m.card) return; const c = m.card, put = (s, v) => { const i = c.querySelector(s); if (document.activeElement !== i) i.value = v || ''; }; c.querySelector('.vhook').hidden = opt.title === 'off'; put('.v-hook', hookOf(m)); for (const l of ['en', 'ru']) for (const k of ['title', 'about']) put(`.v-${k}-${l}`, m.text && m.text[k][l]); }
+function words(m) { // the captions, phrase by phrase, to fix wrong words
+  if (!m.card) return; const d = m.card.querySelector('.vwords'); d.hidden = opt.lang === 'off' || !(m.lines || []).length; d.querySelector('div').replaceChildren(...(m.lines || []).map(l => { const from = l.words[0].a, to = l.words[l.words.length - 1].b, i = el('input', { type: 'text', dir: 'auto', value: l.words.map(w => w.w).join(' '), onchange: () => {
+    const w = i.value.trim().split(/\s+/).filter(Boolean); if (w.length === l.words.length) l.words.forEach((o, k) => o.w = w[k]); else { const size = w.map(x => x.length + 2), all = size.reduce((p, q) => p + q, 0); let t = from; l.words = w.map((x, k) => { const e = t + (to - from) * size[k] / all, r = { w: x, a: t, b: e }; t = e; return r; }); } m.caps = null; face(m); } }); return el('label', {}, el('span', { textContent: clock(m.start + from) }), i); }));
+}
+function state(m) { if (!m.card) return; const p = m.card.querySelector('.vstate'), now = opt.lang !== 'off' && m.hear === 'busy', s = opt.lang === 'off' || m.hear === 'done' ? '' : { wait: 'Captions: waiting', busy: 'Captions: listening now', none: 'Nobody speaks here, so it needs no captions.', fail: 'No captions yet' }[m.hear], w = writing && !m.text && known(m); p.textContent = now || (s && !w) ? s : w ? 'Writing the texts' : ''; p.hidden = !p.textContent; p.classList.toggle('on', now || !!w); }
+const faces = () => { if (root && facts) list.forEach(m => face(m)); };
+function face(m, src, t) { // paints the preview exactly like the saved file
+  if (!m.card) return; const x = m.card.querySelector('canvas').getContext('2d', { alpha: false }), c = clipOf(m); if (src) return easel.paint(x, .5, src, t, c);
+  const p = kept.get(m.peak); if (!p || (playing && playing.m === m)) return; const k = p.width / A.w, still = { w: A.w, h: A.h, draw: (g, sx, sy, sw, sh, ...d) => g.drawImage(p, sx * k, sy * k, sw * k, sh * k, ...d) }, near = c.caps.find(o => o.b > m.peak - m.start) || c.caps[0], at = near ? near.a + .2 : 1; // one still picture, with the caption that belongs to it
+  easel.paint(x, .5, still, 1, { ...c, beats: [], caps: near ? [{ ...near, a: .5, b: 2, words: near.words.map(w => ({ ...w, a: w.a - at + 1, b: w.b - at + 1 })) }] : [] });
 }
 async function posters() { // a real picture of the strongest second of each clip
-  const mine = list, show = (m, c) => { for (const cv of m.card.querySelectorAll('canvas')) { cv.width = c.width; cv.height = c.height; cv.getContext('2d').drawImage(c, 0, 0); } }, need = []; for (const m of mine) { const c = kept.get(A.id + ' ' + m.peak); if (c) show(m, c); else need.push(m); } if (!need.length) return; need.sort((a, b) => a.peak - b.peak);
-  const input = new M.Input({ source: new M.BlobSource(A.file), formats: M.ALL_FORMATS });
-  try { const sink = new M.CanvasSink(await input.getPrimaryVideoTrack(), { width: Math.min(640, A.w) }); let i = 0; for await (const r of sink.canvasesAtTimestamps(need.map(m => m.peak))) { const m = need[i++]; if (list !== mine) break; if (!r) continue; const c = el('canvas', { width: r.canvas.width, height: r.canvas.height }); c.getContext('2d').drawImage(r.canvas, 0, 0); kept.set(A.id + ' ' + m.peak, c); show(m, c); } } catch (e) { console.warn('no preview picture', e.message || e); } finally { try { input.dispose(); } catch (_) {} }
+  const mine = list, need = mine.filter(m => !kept.has(m.peak)).sort((a, b) => a.peak - b.peak); if (!need.length) return; const input = new M.Input({ source: new M.BlobSource(A.file), formats: M.ALL_FORMATS });
+  try { const sink = new M.CanvasSink(await input.getPrimaryVideoTrack(), { width: Math.min(1280, A.w) }); let i = 0; for await (const r of sink.canvasesAtTimestamps(need.map(m => m.peak))) { const m = need[i++]; if (list !== mine) break; if (!r) continue; const c = el('canvas', { width: r.canvas.width, height: r.canvas.height }); c.getContext('2d').drawImage(r.canvas, 0, 0); kept.set(m.peak, c); face(m); } } catch (e) { console.warn('no preview picture', e.message || e); } finally { try { input.dispose(); } catch (_) {} }
 }
 function draw(cv) {
-  const E = facts.E, dpr = Math.min(2, devicePixelRatio || 1), W = cv.clientWidth * dpr, H = cv.clientHeight * dpr, x = cv.getContext('2d'); cv.width = W; cv.height = H; const n = Math.floor(W / (4 * dpr)), hi = Math.max(.2, at(E.e, .995));
-  for (let i = 0; i < n; i++) { const a = Math.floor(i / n * E.e.length), b = Math.max(a + 1, Math.floor((i + 1) / n * E.e.length)); let v = 0; for (let k = a; k < b; k++) v = Math.max(v, E.e[k]); const t = (i + .5) / n * facts.dur, hot = list.some(m => t >= m.start && t <= m.end), h = Math.max(2 * dpr, v / hi * (H - 18 * dpr)); x.fillStyle = hot ? '#ff4d6d' : '#4a4b55'; x.fillRect(i * W / n, H - Math.min(h, H - 18 * dpr), 2.6 * dpr, Math.min(h, H - 18 * dpr)); }
-  x.fillStyle = '#ececf1'; x.font = `600 ${12 * dpr}px system-ui,sans-serif`; x.textAlign = 'center'; x.textBaseline = 'top'; for (const m of list) x.fillText(m.n, clamp((m.start + m.end) / 2 / facts.dur * W, 6 * dpr, W - 6 * dpr), 0);
-  cv.onclick = e => { const t = (e.offsetX / cv.clientWidth) * facts.dur, m = list.find(m => t >= m.start && t <= m.end); if (m) { m.card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); play(m); } };
+  const E = facts.E, dpr = Math.min(2, devicePixelRatio || 1), w = cv.clientWidth * dpr, h = cv.clientHeight * dpr, x = cv.getContext('2d'); cv.width = w; cv.height = h; const n = Math.floor(w / (4 * dpr)), hi = Math.max(.2, at(E.e, .995));
+  for (let i = 0; i < n; i++) { const a = Math.floor(i / n * E.e.length), b = Math.max(a + 1, Math.floor((i + 1) / n * E.e.length)); let v = 0; for (let k = a; k < b; k++) v = Math.max(v, E.e[k]); const t = (i + .5) / n * facts.dur, hot = list.some(m => t >= m.start && t <= m.end), y = clamp(v / hi * (h - 18 * dpr), 2 * dpr, h - 18 * dpr); x.fillStyle = hot ? '#ff4d6d' : '#4a4b55'; x.fillRect(i * w / n, h - y, 2.6 * dpr, y); }
+  x.fillStyle = '#ececf1'; x.font = `600 ${12 * dpr}px system-ui,sans-serif`; x.textAlign = 'center'; x.textBaseline = 'top'; for (const m of list) x.fillText(m.n, clamp((m.start + m.end) / 2 / facts.dur * w, 6 * dpr, w - 6 * dpr), 0);
+  cv.onclick = e => { const t = (e.offsetX / cv.clientWidth) * facts.dur, m = list.find(m => t >= m.start && t <= m.end); if (m) m.card.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
 }
-function quiet() { if (!playing) return; const { v, m } = playing; playing = null; v.pause(); v.removeAttribute('src'); v.load(); v.remove(); m.card.classList.remove('on'); m.card.querySelector('.vbar').style.width = '0'; }
+function quiet() { if (!playing) return; const { v, m } = playing; playing = null; v.pause(); v.removeAttribute('src'); v.load(); if (m.card) { m.card.classList.remove('on'); m.card.querySelector('.vbar').style.width = '0'; } face(m); }
 function play(m) {
-  const again = playing && playing.m === m; quiet(); if (again || busy) return; const v = el('video', { src: A.url, playsInline: true, controls: false }), p = playing = { v, m }; m.card.querySelector('.vpic').append(v); m.card.classList.add('on'); v.onclick = quiet;
-  v.currentTime = m.start; v.play().catch(() => {}); const tick = () => { if (playing !== p) return; m.card.querySelector('.vbar').style.width = `${clamp((v.currentTime - m.start) / (m.end - m.start), 0, 1) * 100}%`; if (v.currentTime >= m.end || v.ended) return quiet(); requestAnimationFrame(tick); }; tick();
+  const again = playing && playing.m === m; quiet(); if (again || busy) return; const v = el('video', { src: A.url, playsInline: true }), p = playing = { v, m }, src = { w: A.w, h: A.h, draw: (c, ...a) => c.drawImage(v, ...a) }; m.card.classList.add('on'); v.currentTime = m.start; v.play().catch(() => {});
+  v.ontimeupdate = () => { if (playing === p && v.currentTime >= m.end) quiet(); }; const tick = () => { if (playing !== p) return; const t = v.currentTime - m.start; if (v.ended || t >= m.end - m.start) return quiet(); if (v.readyState >= 2 && !v.seeking && t >= -.1) { face(m, src, t); m.card.querySelector('.vbar').style.width = `${clamp(t / (m.end - m.start), 0, 1) * 100}%`; } requestAnimationFrame(tick); }; tick();
 }
-async function save(items) {
-  if (busy) return; quiet(); busy = true; const c = run = new AbortController(), base = api.cleanName(A.name.replace(/\.[^.]+$/, '')).slice(0, 60), bar = el('div'), note = el('span', { className: 'hint' }); root.classList.add('saving'); items.forEach(m => m.saved = false); let done = 0, bad = null;
-  $('.vfoot').replaceChildren(el('div', { className: 'vprog' }, el('div', { className: 'progress' }, bar), note), el('button', { textContent: 'Stop', onclick: () => c.abort() }));
+const down = (blob, name) => { const url = URL.createObjectURL(blob), a = el('a', { href: url, download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 30000); };
+async function save(items, all) {
+  if (busy) return; quiet(); busy = true; const c = run = new AbortController(), mine = job, base = api.cleanName(A.name.replace(/\.[^.]+$/, '')).slice(0, 60), bar = el('div'), note = el('span', { className: 'hint' }), skip = el('button', { textContent: 'Save without waiting', hidden: true }); root.classList.add('saving'); items.forEach(m => m.saved = false); let done = 0, wrong = null, go = false;
+  skip.onclick = () => { go = true; wake(); }; $('.vfoot').replaceChildren(el('div', { className: 'vprog' }, el('div', { className: 'progress' }, bar), note), skip, el('button', { textContent: 'Stop', onclick: () => { c.abort(); wake(); } }));
   for (const m of [...items].sort((a, b) => a.n - b.n)) {
-    const b = m.card.querySelector('.vone'), say = p => { bar.style.width = `${(done + p) / items.length * 100}%`; note.textContent = `${items.length > 1 ? `Saving clip ${done + 1} of ${items.length}` : 'Saving your clip'}, ${Math.round(p * 100)}%`; b.textContent = `${Math.round(p * 100)}%`; }; say(0);
-    try { const blob = await saveClip(M, A.file, m, { fit, fps: facts.fps, signal: c.signal, onProgress: say }), url = URL.createObjectURL(blob), a = el('a', { href: url, download: `${base}-viral-${m.n}.mp4` }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 20000); m.saved = true; b.textContent = 'Saved'; done++; await new Promise(r => setTimeout(r, 350)); }
-    catch (e) { b.textContent = 'Save'; if (e.code === 'stop') break; bad = e; console.warn(e); break; }
+    const b = m.card.querySelector('.vone'), of = items.length > 1 ? `clip ${done + 1} of ${items.length}` : 'your clip', say = p => { bar.style.width = `${(done + p) / items.length * 100}%`; note.textContent = `Saving ${of}, ${Math.round(p * 100)}%`; b.textContent = `${Math.round(p * 100)}%`; }, noTitle = () => opt.title !== 'off' && !m.text && !bad && (writing ? known(m) : list.some(pending));
+    while (!go && !c.signal.aborted && mine === job && (pending(m) || noTitle())) { note.textContent = pending(m) ? `Waiting for the captions of ${of}` : `Waiting for the title of ${of}`; skip.hidden = false; await new Promise(r => { sleepers.push(r); setTimeout(r, 1000); }); } skip.hidden = true; if (c.signal.aborted || mine !== job) break; say(0);
+    try { const blob = await saveClip(M, A.file, m, { clip: clipOf(m), fps: facts.fps, gain: gainOf(facts, m), signal: c.signal, onProgress: say }); down(blob, `${base}-viral-${m.n}.mp4`); m.saved = true; b.textContent = 'Saved'; done++; await new Promise(r => setTimeout(r, 350)); }
+    catch (e) { b.textContent = 'Save this clip'; if (e.code === 'stop') break; wrong = e; console.warn(e.message || e); break; }
   }
-  busy = false; run = null; root.classList.remove('saving'); if (root.classList.contains('hidden')) return; foot();
-  if (bad) { const rest = items.filter(m => !m.saved); close(); api.record(A, rest, fit); return; } // this browser can't do it the fast way: record while playing
+  if (mine !== job) return; busy = false; run = null; root.classList.remove('saving'); foot();
+  if (wrong) { const rest = items.filter(m => !m.saved).map(inEditor); close(); api.record(A, rest); return; } // this browser can't do it the fast way: record while playing
+  if (all && done === items.length && items.some(m => m.text)) down(new Blob(['\ufeff' + items.filter(m => m.text).map(m => `CLIP ${m.n}  (${base}-viral-${m.n}.mp4)\n\nEnglish\n${m.text.title.en}\n${m.text.about.en}\n\nРусский\n${m.text.title.ru}\n${m.text.about.ru}\n`).join('\n----------\n\n')], { type: 'text/plain' }), `${base}-titles.txt`);
   api.toast(c.signal.aborted ? `Stopped. ${done} of ${items.length} saved.` : items.length > 1 ? `Saved all ${done} clips. Look in your Downloads folder.` : 'Saved. Look in your Downloads folder.', 5000);
 }
-addEventListener('resize', () => { if (root && !root.classList.contains('hidden') && facts && root.querySelector('.vgraph')) draw(root.querySelector('.vgraph')); });
+addEventListener('resize', () => { if (root && !root.classList.contains('hidden') && facts && $('.vgraph')) draw($('.vgraph')); });

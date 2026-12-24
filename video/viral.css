@@ -9,14 +9,19 @@
 .vgraph{display:block;width:100%;height:84px;cursor:pointer}
 .vtools{display:flex;align-items:center;gap:12px 26px;flex-wrap:wrap;margin-top:18px!important}.vtools .hint{flex:1 1 300px;margin:0;font-size:13px}
 .vpick{display:flex;align-items:center;gap:10px}.vpick>span{color:var(--muted)}
-.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:22px 18px;margin-top:22px!important}
-.vcard{display:grid;gap:9px;align-content:start}.vinfo{display:grid;gap:2px}.vinfo b{font-size:15px}
-.vpic{position:relative;aspect-ratio:9/16;border-radius:12px;overflow:hidden;background:#000}.vcard.on .vpic{outline:2px solid var(--accent);outline-offset:2px}
-.vpic canvas,.vpic video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.vpic.whole canvas,.vpic.whole video{object-fit:contain}.vpic video{z-index:2;cursor:pointer}.vpic .vback{display:none}.vpic.whole .vback{display:block;object-fit:cover;filter:blur(12px) brightness(.65);scale:1.15}.vcard.on .vpic:not(.whole) canvas{visibility:hidden}.vcard.on .vpic.whole canvas:not(.vback){visibility:hidden}
+.vabout{display:flex;align-items:flex-end;gap:10px;margin-top:16px!important}.vabout label{flex:1;display:grid;gap:5px;color:var(--muted)}.vabout input{font-size:15px;padding:9px 11px}.vabout button{padding:9px 16px}
+.vtop{margin-top:12px!important;color:#c9cad3;min-height:1.4em}.vtop.bad{color:#ffb86b}.vtop button{margin-left:6px;padding:3px 10px}
+.vlist{display:grid;gap:40px;margin-top:20px!important}
+.vclip{display:grid;grid-template-columns:270px minmax(0,1fr);gap:26px;align-items:start}
+.vtext{display:grid;gap:13px}.vtext h2{margin:0;font-size:19px}.vtext p{margin:-9px 0 0;font-size:13px}.vtext input,.vtext textarea{width:100%;font-size:14px;padding:8px 10px}.vtext textarea{min-height:92px}
+.vstate{color:var(--muted)}.vstate.on{color:#ff9db0;animation:pulse 1.4s infinite}
+.vhook{display:grid;gap:5px;color:var(--muted)}.vhook input{font-weight:600;font-size:15px}
+.vlangs{display:grid;grid-template-columns:1fr 1fr;gap:18px}.vlang{display:grid;gap:7px;align-content:start}.vlang h3{margin:0;font-size:13px;font-weight:600;color:var(--muted)}.vlang .btnrow button{padding:4px 10px;font-size:13px}
+.vwords summary{cursor:pointer;color:#ff9db0}.vwords>div{display:grid;gap:6px;max-height:270px;overflow-y:auto;margin-top:9px}.vwords label{display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:center;color:var(--muted);font-variant-numeric:tabular-nums}
+.vpic{position:relative;aspect-ratio:9/16;border-radius:12px;overflow:hidden;background:#000}.vclip.on .vpic{outline:2px solid var(--accent);outline-offset:2px}.vpic canvas{display:block;width:100%;height:100%}.vclip.on .vplay{opacity:0}.vclip.on .vplay:hover{opacity:1}
 .vplay{position:absolute;left:50%;top:50%;translate:-50% -50%;z-index:1;width:54px;height:54px;padding:0;justify-content:center;border-radius:50%;border:0;background:rgba(0,0,0,.6)}.vplay:hover{background:var(--accent)}.vplay svg{width:26px;height:26px}
 .vbar{position:absolute;left:0;bottom:0;height:4px;width:0;background:var(--accent);z-index:3}
-.vcard .btnrow button{flex:1;justify-content:center}
 .vfoot{display:flex;align-items:center;justify-content:flex-end;gap:14px;padding:12px 20px;background:var(--panel);border-top:1px solid var(--line)}.vfoot .hint{font-size:13px}
 .vsave{font-size:16px;padding:10px 20px}.vprog{flex:1;display:grid;gap:6px}
-#viral.saving .vmain button,#viral.saving .vhead button{opacity:.55;pointer-events:none}
-@media (max-width:600px){.vmain{padding:14px}.vgrid{grid-template-columns:1fr 1fr;gap:18px 12px}.vfoot{padding:10px 14px}.vfoot #vnote{display:none}.vsave{flex:1;justify-content:center}#viralBar{font-size:13px}}
+#viral.saving .vmain button,#viral.saving .vmain select,#viral.saving .vhead button{opacity:.55;pointer-events:none}
+@media (max-width:760px){.vmain{padding:14px}.vclip{grid-template-columns:1fr;gap:16px}.vpic{max-width:260px;width:100%;margin:0 auto}.vlangs{grid-template-columns:1fr}.vabout{flex-wrap:wrap}.vabout label{flex-basis:100%}.vfoot{padding:10px 14px}.vfoot #vnote{display:none}.vsave{flex:1;justify-content:center}#viralBar{font-size:13px}}

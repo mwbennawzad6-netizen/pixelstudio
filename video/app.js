@@ -16,7 +16,7 @@ function once(el, ev, ms = 4000) { return new Promise(r => { let done = false; c
 function rrect(ctx, x, y, w, h, r) { r = Math.max(0, Math.min(r, w / 2, h / 2)); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 
 const RATIOS = { '9:16': [1080, 1920], '16:9': [1920, 1080], '1:1': [1080, 1080], '4:5': [1080, 1350], '3:4': [1080, 1440] };
-const FONTS = ['Poppins', 'Cairo', 'Noto Naskh Arabic', 'Bebas Neue', 'Lobster', 'Pacifico', 'Arial', 'Impact', 'Georgia', 'Comic Sans MS'];
+const FONTS = ['Poppins', 'Rubik', 'Cairo', 'Noto Naskh Arabic', 'Bebas Neue', 'Lobster', 'Pacifico', 'Arial', 'Impact', 'Georgia', 'Comic Sans MS'];
 const FILTERS = { none: ['Original', ''], bw: ['B&W', 'grayscale(1)'], vintage: ['Vintage', 'sepia(.45) contrast(1.05) saturate(.85)'], warm: ['Warm', 'sepia(.18) saturate(1.3) hue-rotate(-8deg)'], cool: ['Cool', 'saturate(1.1) hue-rotate(14deg) brightness(1.03)'], vivid: ['Vivid', 'saturate(1.6) contrast(1.1)'], fade: ['Fade', 'contrast(.85) brightness(1.08) saturate(.8)'], drama: ['Dramatic', 'contrast(1.35) saturate(1.15) brightness(.95)'], sepia: ['Sepia', 'sepia(1)'] };
 const TRANS = [['none', 'None'], ['dissolve', 'Dissolve'], ['fadeblack', 'Fade to black'], ['fadewhite', 'Fade to white'], ['slideleft', 'Slide left'], ['slideup', 'Slide up'], ['zoom', 'Zoom in']];
 const ANIMS = [['none', 'None'], ['fade', 'Fade'], ['pop', 'Pop'], ['slide', 'Slide'], ['type', 'Typewriter']];
@@ -740,13 +740,22 @@ function applyAutoCut(box, doExport) {
 let viralPart = null;
 function viralAsset() { const it = sel && sel.type === 'clip' ? findItem(sel) : null, vid = c => { const A = c && Assets.get(c.asset); return A && A.kind === 'video' && A.file ? A : null; }; return vid(it) || S.clips.map(vid).filter(Boolean).sort((a, b) => b.duration - a.duration)[0] || null; }
 function offerViral(mode) { const A = viralAsset(); if (mode === 'viral' && A) openViral(); else $('#viralBar').classList.toggle('hidden', !A || A.duration < 25); }
-function viralTimeline(A, list, fit) { S.ratio = '9:16'; S.bg = 'blur'; setupPreview(); S.clips = list.map(m => Object.assign(newClip(A), { in: m.start, out: m.end, fit: fit === 'cover' ? 'fill' : 'fit' })); S.overlays = []; S.audio = []; sel = null; T = 0; commit(); afterChange(); }
+function viralTimeline(A, list) { // the chosen moments on the timeline, with their title and captions as normal texts
+  S.ratio = '9:16'; S.bg = 'blur'; setupPreview(); S.clips = []; S.overlays = []; S.audio = []; let t = 0;
+  for (const v of list) {
+    const len = v.end - v.start, k = v.clip; S.clips.push(Object.assign(newClip(A), { in: v.start, out: v.end, fit: k.pic === 'fill' ? 'fill' : 'fit', zoom: k.pic === 'sharp' ? Math.max(1, A.w / A.h) : 1, oy: v.midY - .5 }));
+    if (k.title) { const lines = ['']; for (const w of k.title.split(' ')) { if (lines[lines.length - 1] && (lines[lines.length - 1] + ' ' + w).length > 22) lines.push(w); else lines[lines.length - 1] += (lines[lines.length - 1] ? ' ' : '') + w; } S.overlays.push(Object.assign(newText(lines.join('\n')), { start: t, end: t + (v.full ? Math.min(4.6, len) : len), y: v.titleY, size: 58, font: isRTL(k.title) ? 'Cairo' : 'Rubik', bold: true, color: '#0b0c0e', stroke: 0, shadow: false, box: true, boxColor: '#ffffff', boxOpacity: 1, animIn: 'none', animOut: 'none' })); }
+    for (const q of k.caps) { const x = q.words.map(w => w.w).join(' '); S.overlays.push(Object.assign(newText(q.rtl ? x : x.toUpperCase()), { start: t + q.a, end: t + Math.min(q.b, len), y: v.capsY, size: 88, stroke: 9, font: q.rtl ? 'Cairo' : 'Rubik', bold: true, animIn: 'pop', animOut: 'none' })); }
+    t += len;
+  }
+  sel = null; T = 0; commit(); afterChange();
+}
 async function openViral() {
   const A = viralAsset(); if (!A) { openFiles('viral'); return; } if (exp) return; pause(); $('#viralBar').classList.add('hidden');
-  try { viralPart = viralPart || await import('./viral.js?v=2'); } catch (_) { toast('This part could not load. Check your internet and press the button again.', 4500); return; }
+  try { viralPart = viralPart || await import('./viral.js?v=3'); } catch (_) { toast('This part could not load. Check your internet and press the button again.', 4500); return; }
   viralPart.open({ toast, cleanName, Modal, autoShorts: autoShortsDialog,
-    edit: (A, list, fit) => { viralTimeline(A, list, fit); toast('Your clip is open. Undo brings the full video back.', 4500); },
-    record: (A, list, fit) => { if (!canExport()) return; viralTimeline(A, list, fit); const base = cleanName(A.name.replace(/\.[^.]+$/, '')).slice(0, 60); runExports(seq().map((s, i) => ({ t0: s.start, t1: s.start + s.dur, name: `${base}-viral-${list[i].n}` })), 1, pickMime()); } }, A);
+    edit: (A, list) => { viralTimeline(A, list); toast('Your clip is open with its captions. Undo brings the full video back.', 4500); },
+    record: (A, list) => { if (!canExport()) return; viralTimeline(A, list); const base = cleanName(A.name.replace(/\.[^.]+$/, '')).slice(0, 60); runExports(seq().map((s, i) => ({ t0: s.start, t1: s.start + s.dur, name: `${base}-viral-${list[i].n}` })), 1, pickMime()); } }, A);
 }
 /* ---------- actions, keys, drop ---------- */
 const ACTS = {
