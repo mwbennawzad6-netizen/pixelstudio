@@ -52,7 +52,7 @@ function restore(s) { const d = JSON.parse(s); const ratioChanged = d.ratio !== 
 function undo() { if (hi > 0) { hi--; restore(hist[hi]); } }
 function redo() { if (hi < hist.length - 1) { hi++; restore(hist[hi]); } }
 function updateUndo() { $('#undoBtn').disabled = hi <= 0; $('#redoBtn').disabled = hi >= hist.length - 1; }
-function afterChange() { T = clamp(T, 0, Math.max(0, totalDur())); renderTimeline(); renderInspector(); $('#empty').classList.toggle('hidden', S.clips.length > 0 || S.overlays.length > 0 || S.audio.length > 0); if (!playing) syncMedia(T, false); requestDraw(); }
+function afterChange() { T = clamp(T, 0, Math.max(0, totalDur())); renderTimeline(); renderInspector(); if (!S.clips.length) $('#viralBar').classList.add('hidden'); $('#empty').classList.toggle('hidden', S.clips.length > 0 || S.overlays.length > 0 || S.audio.length > 0); if (!playing) syncMedia(T, false); requestDraw(); }
 
 /* ---------- audio graph & media elements ---------- */
 let actx = null, master = null;
@@ -263,7 +263,7 @@ function showErrors(list) { if (!list.length) return; modal(list.length > 1 ? `$
 async function videoThumb(v, t) { try { if (v.readyState < 2) await once(v, 'loadeddata', 3000); v.currentTime = t; await once(v, 'seeked', 3000); const h = 58, w = Math.max(20, Math.round(h * (v.videoWidth || 16) / (v.videoHeight || 9))), c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(v, 0, 0, w, h); return c.toDataURL('image/jpeg', 0.7); } catch (_) { return null; } }
 async function addVideoAsset(f) {
   const url = URL.createObjectURL(f); let m; try { m = await loadVideoMeta(url); } catch (err) { URL.revokeObjectURL(url); throw err; }
-  const A = { id: aid++, kind: 'video', name: f.name, url, duration: m.duration, w: m.w, h: m.h, thumb: null }; Assets.set(A.id, A);
+  const A = { id: aid++, kind: 'video', name: f.name, file: f, url, duration: m.duration, w: m.w, h: m.h, thumb: null }; Assets.set(A.id, A);
   A.thumb = await videoThumb(m.v, Math.min(0.5, m.duration / 2)); m.v.removeAttribute('src'); m.v.load(); return A;
 }
 function addImageAsset(f) {
@@ -290,7 +290,7 @@ async function addAudioAsset(blob, name, kind) {
 function newClip(A) { return { id: iid++, asset: A.id, in: 0, out: A.kind === 'video' ? A.duration : 0, dur: A.kind === 'image' ? 3 : 0, speed: 1, vol: 1, muted: false, fit: 'fit', zoom: 1, ox: 0, oy: 0, rot: 0, flip: false, filter: 'none', bri: 0, con: 0, sat: 0, trans: 'none', transDur: 0.5, kb: false }; }
 function newAudioItem(A, start, kind) { return { id: iid++, asset: A.id, start, in: 0, out: A.duration, vol: 1, fadeIn: 0, fadeOut: 0, kind: kind || A.sub || 'music' }; }
 let fileMode = 'media';
-function openFiles(mode) { fileMode = mode; const f = $('#fileIn'); f.accept = mode === 'audio' ? 'audio/*,video/*' : mode === 'sticker' ? 'image/*' : 'video/*,image/*'; f.value = ''; f.click(); }
+function openFiles(mode) { fileMode = mode; const f = $('#fileIn'); f.accept = mode === 'audio' ? 'audio/*,video/*' : mode === 'sticker' ? 'image/*' : mode === 'viral' ? 'video/*' : 'video/*,image/*'; f.value = ''; f.click(); }
 $('#fileIn').addEventListener('change', e => importFiles(e.target.files, fileMode));
 async function importFiles(files, mode) {
   files = [...files]; if (!files.length) return; toast(`Loading ${files.length} file${files.length > 1 ? 's' : ''}…`, 60000);
@@ -309,7 +309,7 @@ async function importFiles(files, mode) {
       n++;
     } catch (err) { errors.push(explainError(f, err)); }
   }
-  if (n) { toast(`Added ${n} item${n > 1 ? 's' : ''}`, 1500); sel = firstSel; commit(); afterChange(); } else toast('', 1);
+  if (n) { toast(`Added ${n} item${n > 1 ? 's' : ''}`, 1500); sel = firstSel; commit(); afterChange(); offerViral(mode); } else toast('', 1);
   showErrors(errors);
 }
 
@@ -530,6 +530,7 @@ function renderInspector() {
       <div class="frow"><label>Background</label><div class="seg">${[['blur', 'Blur'], ['black', 'Black'], ['white', 'White'], ['color', 'Color']].map(([v, n]) => `<button data-bg="${v}" class="${S.bg === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
       ${S.bg === 'color' ? `<div class="frow"><label>Color</label><input type=color data-k="p.bgColor" value="${S.bgColor}"></div>` : ''}
       <div class="hint">Background fills the empty space around videos that don't match the shape.</div><div class="sep"></div>
+      <button class="primary" data-act="viral" style="justify-content:center">Find viral clips</button>
       <button data-act="autoShorts" style="justify-content:center">✂ Auto Shorts — cut into 60-second parts</button>
       <div class="hint">Length: <b style="color:#fff">${fmt(totalDur())}</b> · ${S.clips.length} clip${S.clips.length === 1 ? '' : 's'} · ${S.overlays.length} text/sticker · ${S.audio.length} audio</div>
       <div class="hint">Tips: click a clip, text or sound on the timeline to edit it. Drag text and stickers in the preview to move them, and the pink dot to resize and turn them. Drag a clip in the preview to move the picture.</div>
@@ -538,6 +539,7 @@ function renderInspector() {
   } else if (sel.type === 'clip') {
     const A = Assets.get(it.asset), isImg = A.kind === 'image', idx = S.clips.indexOf(it);
     h = `<h3>${isImg ? 'Photo' : 'Video'} clip</h3><div class="hint" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(A.name)}</div>
+      ${isImg ? '' : '<button class="primary" data-act="viral" style="justify-content:center">Find viral clips</button>'}
       <div class="btnrow"><button data-act="split">Split</button><button data-act="dup">Duplicate</button><button data-act="del" class="danger">Delete</button></div><div class="sep"></div>
       ${isImg ? F.num('dur', 'Duration (s)', it.dur, 0.1, 0.3) + `<label class="chk"><input type=checkbox data-k="kb" ${it.kb ? 'checked' : ''}> Slow zoom (Ken Burns)</label>`
         : F.range('vol', 'Volume', 0, 2, 0.05, it.vol, 'pct') + `<label class="chk"><input type=checkbox data-k="muted" ${it.muted ? 'checked' : ''}> Mute this clip</label>` + F.select('speed', 'Speed', SPEEDS.map(s => [s, s + '×']), it.speed)}
@@ -734,11 +736,23 @@ function applyAutoCut(box, doExport) {
   else toast(`Cut into ${n} part${n > 1 ? 's' : ''} — you can check and change them on the timeline`, 3500);
 }
 
+/* ---------- viral clips (viral.js finds the moments and saves them) ---------- */
+let viralPart = null;
+function viralAsset() { const it = sel && sel.type === 'clip' ? findItem(sel) : null, vid = c => { const A = c && Assets.get(c.asset); return A && A.kind === 'video' && A.file ? A : null; }; return vid(it) || S.clips.map(vid).filter(Boolean).sort((a, b) => b.duration - a.duration)[0] || null; }
+function offerViral(mode) { const A = viralAsset(); if (mode === 'viral' && A) openViral(); else $('#viralBar').classList.toggle('hidden', !A || A.duration < 25); }
+function viralTimeline(A, list, fit) { S.ratio = '9:16'; S.bg = 'blur'; setupPreview(); S.clips = list.map(m => Object.assign(newClip(A), { in: m.start, out: m.end, fit: fit === 'cover' ? 'fill' : 'fit' })); S.overlays = []; S.audio = []; sel = null; T = 0; commit(); afterChange(); }
+async function openViral() {
+  const A = viralAsset(); if (!A) { openFiles('viral'); return; } if (exp) return; pause(); $('#viralBar').classList.add('hidden');
+  try { viralPart = viralPart || await import('./viral.js?v=2'); } catch (_) { toast('This part could not load. Check your internet and press the button again.', 4500); return; }
+  viralPart.open({ toast, cleanName, Modal, autoShorts: autoShortsDialog,
+    edit: (A, list, fit) => { viralTimeline(A, list, fit); toast('Your clip is open. Undo brings the full video back.', 4500); },
+    record: (A, list, fit) => { if (!canExport()) return; viralTimeline(A, list, fit); const base = cleanName(A.name.replace(/\.[^.]+$/, '')).slice(0, 60); runExports(seq().map((s, i) => ({ t0: s.start, t1: s.start + s.dur, name: `${base}-viral-${list[i].n}` })), 1, pickMime()); } }, A);
+}
 /* ---------- actions, keys, drop ---------- */
 const ACTS = {
   play: () => playing ? pause() : play(), toStart: () => seek(0), toEnd: () => seek(totalDur()),
   addMedia: () => openFiles('media'), addText, addSticker: () => emojiDialog(null), addAudio: () => openFiles('audio'), voice: toggleVoice, addSfx: sfxDialog,
-  split: () => splitAt(T), del: deleteSel, dup: duplicateSel, autoShorts: autoShortsDialog,
+  split: () => splitAt(T), del: deleteSel, dup: duplicateSel, autoShorts: autoShortsDialog, viral: openViral, viralLater: () => $('#viralBar').classList.add('hidden'),
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.closest('#insp') && !ACTS[b.dataset.act]) return; const f = ACTS[b.dataset.act]; if (f && !(b.closest('#insp') && ['rot90', 'flip', 'resetPos', 'changeEmoji'].includes(b.dataset.act))) f(); });
 $('#exportBtn').addEventListener('click', exportDialog); $('#undoBtn').addEventListener('click', undo); $('#redoBtn').addEventListener('click', redo); $('#helpBtn').addEventListener('click', helpDialog);
@@ -791,5 +805,5 @@ async function openAiScenes() {
 setupPreview(); setZoom(60); commit(); afterChange();
 if (location.hash === '#ai-scenes') { history.replaceState(null, '', location.pathname); openAiScenes(); }
 if (IN_FRAME) { const b = document.createElement('div'); b.style.cssText = 'position:fixed;left:50%;top:56px;transform:translateX(-50%);z-index:120;background:#3a2a10;border:1px solid #b7791f;color:#ffe2b0;padding:8px 14px;border-radius:10px;max-width:92vw;text-align:center;font-size:13px'; b.innerHTML = 'You are viewing this inside a preview, which can block videos. For everything to work, open this page in its own tab. <button style="margin-left:8px;padding:2px 8px">OK</button>'; b.querySelector('button').onclick = () => b.remove(); document.body.appendChild(b); }
-window.ClipStudio = { S, Assets, seq, totalDur, importFiles, splitAt, runExports, autoShortsDialog, get T() { return T; }, seek, ACTS, renderFrame };
+window.ClipStudio = { S, Assets, seq, totalDur, importFiles, splitAt, runExports, autoShortsDialog, openViral, get T() { return T; }, seek, ACTS, renderFrame };
 })();

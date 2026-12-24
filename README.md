@@ -5,7 +5,7 @@ Free creative tools that run in your web browser.
 - **Bubblereel** (AI video maker): https://mwbennawzad6-netizen.github.io/pixelstudio/bubblereel/
   Type an idea and get a finished video: script, voice, AI clips and pictures, captions, MP4. No account, no credits, no music.
 - **ClipStudio** (video editor): https://mwbennawzad6-netizen.github.io/pixelstudio/video/
-  Timeline, trim & split, speed, filters, transitions, text & stickers, voice recording, sound effects, Auto Shorts (cut into 60-second parts), export MP4. Can open the scenes of a Bubblereel video.
+  Timeline, trim & split, speed, filters, transitions, text & stickers, voice recording, sound effects, **Viral clips** (finds the strongest moments of a long video and saves each one as a vertical clip of up to 60 seconds), Auto Shorts (cut into equal parts), export MP4. Can open the scenes of a Bubblereel video.
 - **PixelStudio** (photo editor): https://mwbennawzad6-netizen.github.io/pixelstudio/
   Layers, brush, eraser, text (Arabic & Kurdish too), shapes, crop, adjustments, remove white background, sticker outline, A4 sheets from images, export PNG / JPG / PDF.
 
@@ -40,7 +40,7 @@ How the site protects itself:
 
 ## For whoever edits the code
 
-`bubblereel/` has no build step. `app.js` runs the job, `engines.js` talks to the free services, `writer.js` makes the script, `film.js` draws and saves the video, `scenes.js` paints the backup scenes, `store.js` keeps finished videos in the browser. After changing a file, raise the `?v=` number where it is loaded. The photo editor is `index.html` + `app.js`, the video editor is `video/index.html` + `video/app.js`.
+`bubblereel/` has no build step. `app.js` runs the job, `engines.js` talks to the free services, `writer.js` makes the script, `film.js` draws and saves the video, `scenes.js` paints the backup scenes, `store.js` keeps finished videos in the browser. After changing a file, raise the `?v=` number where it is loaded. The photo editor is `index.html` + `app.js`, the video editor is `video/index.html` + `video/app.js`. Its Viral clips screen is `video/viral.js` + `video/viral.css`: it reads the loudness of the sound and the size of every video frame, picks the strongest parts, and cuts them with mediabunny. Nothing is uploaded.
 
 Only `lib/worker.js` (voice and depth) is bundled, from `src/worker.js`:
 
