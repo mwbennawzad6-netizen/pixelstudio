@@ -113,6 +113,7 @@ tags: 2 or 3 simple hashtags for each language, without spaces, that people real
 These examples only show the style. Write about this video.
 Never use: exclamation marks, emojis, colons, dashes, quotation marks, Title Case, ALL CAPS. Never use words like epic, insane, crazy, wild, unbelievable, incredible, ultimate, iconic, legendary, moment, "you won't believe", "watch as", "have you ever", "can you believe", "what would you do", "wait for it". Don't ask the viewers a question.
 Be honest: use only what the words of the clip and the owner say. Never invent names, numbers or events, and never claim more than they say: do not write that I won, beat somebody or broke a record if the words do not say it. Every clip gets different texts.
+If a clip has no spoken words, you don't know what happens in it. Then only say what the owner wrote, in other words. Don't make up feelings, places, hits or results.
 score: 0 to 100, how likely a stranger stops scrolling and watches to the end, judged by the spoken words: a strong first sentence, a clear story, a good ending. Be strict and use the whole range. 50 is normal.`;
 const human = (s, end) => { // takes out what a person wouldn't type
   let t = tidy(s).replace(/\s*[—–]\s*/g, ', ').replace(/[“”«»"]/g, '').replace(/!+/g, '').replace(/\p{Extended_Pictographic}\uFE0F?/gu, '').replace(/\s+([,.?])/g, '$1').replace(/\s+/g, ' ').trim(); if (!end) t = t.replace(/[.:;,]+$/, '');
