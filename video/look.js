@@ -14,16 +14,20 @@ export function layout(pic, w, h) {
 }
 
 /* ---------- words ---------- */
-export function chunks(words) { // two or three words at a time, a new group after every pause
-  const out = [], rtl = words.some(w => isRTL(w.w)), most = rtl ? 4 : 3, wide = rtl ? 24 : 16, len = a => a.reduce((n, w) => n + w.w.length + 1, 0); let cur = []; const push = () => { if (cur.length) out.push(cur); cur = []; };
+export function chunks(words, style) { // two or three words at a time, a new group after every pause
+  const out = [], rtl = words.some(w => isRTL(w.w)), most = style === 'one' ? 1 : style === 'clean' ? 5 : rtl ? 4 : 3, wide = style === 'clean' ? 30 : rtl ? 24 : 16, len = a => a.reduce((n, w) => n + w.w.length + 1, 0); let cur = []; const push = () => { if (cur.length) out.push(cur); cur = []; };
   for (const w of words) { if (cur.length && (w.a - cur[cur.length - 1].b > .4 || cur.length >= most || len(cur) + w.w.length > wide)) push(); cur.push(w); if (/[.!?…؟]$/.test(w.w)) push(); } push();
-  return out.map((c, i) => ({ words: c, rtl, a: c[0].a, b: Math.min(c[c.length - 1].b + .35, i + 1 < out.length ? out[i + 1][0].a : 1e9) }));
+  return out.map((c, i) => ({ words: c, rtl, i, a: c[0].a, b: Math.min(c[c.length - 1].b + .35, i + 1 < out.length ? out[i + 1][0].a : 1e9) }));
 }
-function drawCaption(x, c, t, y) {
-  const base = c.rtl ? 88 : 96, txt = c.words.map(w => c.rtl ? w.w : w.w.toUpperCase()); x.save(); x.font = `800 ${base}px ${family(c.rtl)}`; const fs = Math.min(base, base * 980 / Math.max(1, x.measureText(txt.join(' ')).width)); x.font = `800 ${fs}px ${family(c.rtl)}`;
+const TINT = { pop: '#ffdd1f', green: '#4dff6a', one: '#ffdd1f' };
+function drawCaption(x, c, t, y, style = 'pop') {
+  const clean = style === 'clean', box = style === 'box', base = (c.rtl ? 88 : 96) * (clean ? .66 : style === 'one' ? 1.5 : 1), txt = c.words.map(w => c.rtl || clean ? w.w : w.w.toUpperCase()); x.save(); x.font = `800 ${base}px ${family(c.rtl)}`; const fs = Math.min(base, base * 980 / Math.max(1, x.measureText(txt.join(' ')).width)); x.font = `800 ${fs}px ${family(c.rtl)}`;
   const k = clamp((t - c.a) / .1, 0, 1), pop = .88 + .12 * (1 - Math.pow(1 - k, 3)); x.translate(W / 2, y); x.scale(pop, pop); x.textBaseline = 'middle'; x.lineJoin = 'round'; x.miterLimit = 2; x.strokeStyle = '#000'; x.lineWidth = fs * .22; x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = fs * .2; x.shadowOffsetY = fs * .06;
-  const sp = x.measureText(' ').width, ws = txt.map(w => x.measureText(w).width), all = ws.reduce((a, b) => a + b, 0) + sp * (ws.length - 1); x.direction = c.rtl ? 'rtl' : 'ltr'; x.textAlign = 'left'; let at = c.rtl ? all / 2 : -all / 2; const xs = ws.map(w => { if (c.rtl) { at -= w; const r = at; at -= sp; return r; } const r = at; at += w + sp; return r; });
-  txt.forEach((w, i) => x.strokeText(w, xs[i], 0)); x.shadowColor = 'transparent'; let now = -1; c.words.forEach((w, i) => { if (t >= w.a - .02) now = i; }); txt.forEach((w, i) => { x.fillStyle = i === now ? '#ffdd1f' : '#fff'; x.fillText(w, xs[i], 0); }); x.restore();
+  const sp = x.measureText(' ').width * (box ? 1.9 : 1), ws = txt.map(w => x.measureText(w).width), all = ws.reduce((a, b) => a + b, 0) + sp * (ws.length - 1); x.direction = c.rtl ? 'rtl' : 'ltr'; x.textAlign = 'left'; let at = c.rtl ? all / 2 : -all / 2; const xs = ws.map(w => { if (c.rtl) { at -= w; const r = at; at -= sp; return r; } const r = at; at += w + sp; return r; });
+  let now = -1; c.words.forEach((w, i) => { if (t >= w.a - .02) now = i; });
+  if (clean) { x.shadowColor = 'transparent'; x.fillStyle = 'rgba(10,11,14,.74)'; x.beginPath(); x.roundRect(-all / 2 - fs * .5, -fs * .78, all + fs, fs * 1.5, fs * .34); x.fill(); txt.forEach((w, i) => { x.fillStyle = i <= now ? '#fff' : 'rgba(255,255,255,.62)'; x.fillText(w, xs[i], 0); }); x.restore(); return; } // calm subtitles
+  if (box && now >= 0) { const s = x.shadowColor; x.shadowColor = 'transparent'; x.fillStyle = '#7a3cff'; x.beginPath(); x.roundRect(xs[now] - fs * .2, -fs * .64, ws[now] + fs * .4, fs * 1.24, fs * .24); x.fill(); x.shadowColor = s; }
+  txt.forEach((w, i) => { if (!(box && i === now)) x.strokeText(w, xs[i], 0); }); x.shadowColor = 'transparent'; txt.forEach((w, i) => { x.fillStyle = i === now && !box && !(style === 'one' && c.i % 2) ? TINT[style] || TINT.pop : '#fff'; x.fillText(w, xs[i], 0); }); x.restore();
 }
 function drawTitle(x, text, y, alpha) { // black on white, like the text people add in TikTok and Shorts
   const rtl = isRTL(text), words = text.trim().split(/\s+/); let fs = 66, lines; x.save(); x.globalAlpha = alpha; x.direction = rtl ? 'rtl' : 'ltr'; x.textAlign = 'center'; x.textBaseline = 'middle';
@@ -32,6 +36,12 @@ function drawTitle(x, text, y, alpha) { // black on white, like the text people 
   lines = lines.slice(0, 3); const lh = fs * 1.36, top = y - lh * lines.length / 2, ws = lines.map(l => x.measureText(l).width + fs * .8); x.fillStyle = '#fff'; x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 18; lines.forEach((l, i) => { x.beginPath(); x.roundRect((W - ws[i]) / 2, top + i * lh, ws[i], lh + (i < lines.length - 1 ? 4 : 0), fs * .28); x.fill(); });
   x.shadowColor = 'transparent'; lines.forEach((l, i) => { x.beginPath(); x.roundRect((W - ws[i]) / 2, top + i * lh, ws[i], lh, fs * .28); x.fill(); }); x.fillStyle = '#0b0c0e'; lines.forEach((l, i) => x.fillText(l, W / 2, top + (i + .54) * lh)); x.restore();
 }
+
+function drawName(x, text, L) { // the channel name, small, in a corner of the picture
+  const [bx, by, , bh] = L.box; x.save(); x.font = `600 34px ${family(isRTL(text))}`; x.textAlign = 'left'; x.textBaseline = 'alphabetic'; x.shadowColor = 'rgba(0,0,0,.75)'; x.shadowBlur = 10; x.fillStyle = 'rgba(255,255,255,.88)'; x.fillText(text, bx + 34, L.full ? 1220 : by + bh - 34); x.restore();
+}
+/* The camera follows a face: it holds still, moves softly when the face moves, and jumps when the video cuts. path: [{ t, x, cut }], x from 0 (left) to 1 (right) */
+export function aimAt(path, t) { let i = 0; while (i + 1 < path.length && path[i + 1].t <= t) i++; const p = path[i], q = path[i - 1]; if (!q || p.cut) return p.x; const u = clamp((t - p.t) / .7, 0, 1); return q.x + (p.x - q.x) * ease(u); }
 
 /* ---------- sharpening on the graphics card (the CAS idea by AMD: strong on soft parts, careful on hard edges) ---------- */
 class Crisp {
@@ -62,10 +72,10 @@ export class Look {
   paint(x, k, src, t, clip) {
     const L = layout(clip.pic, src.w, src.h), [bx, by, bw, bh] = L.box; x.save(); x.scale(k, k); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
     if (bw < W - 1 || bh < H - 1) { const big = Math.max(27 / src.w, 48 / src.h), cw = 27 / big, ch = 48 / big; this.a.imageSmoothingQuality = this.b.imageSmoothingQuality = 'high'; src.draw(this.a, (src.w - cw) / 2, (src.h - ch) / 2, cw, ch, 0, 0, 27, 48); this.b.drawImage(this.s1, 0, 0, 108, 192); x.drawImage(this.s2, 0, 0, W, H); x.fillStyle = 'rgba(0,0,0,.42)'; x.fillRect(0, 0, W, H); }
-    let z = 0; for (const b of clip.beats || []) { const d = t - b; if (d > -.07 && d < .85) z = Math.max(z, d < .05 ? (d + .07) / .12 : 1 - ease((d - .05) / .8)); } const s = 1 + .075 * z, [cx, cy, cw, ch] = L.crop, w = cw / s, h = ch / s, X = cx + (cw - w) / 2, Y = cy + (ch - h) / 2;
+    let z = 0; for (const b of clip.beats || []) { const d = t - b; if (d > -.07 && d < .85) z = Math.max(z, d < .05 ? (d + .07) / .12 : 1 - ease((d - .05) / .8)); } const s = 1 + .075 * z, [mid, cy, cw, ch] = L.crop, cx = clip.path && src.w > src.h ? clamp(aimAt(clip.path, t) * src.w - cw / 2, 0, src.w - cw) : mid, w = cw / s, h = ch / s, X = cx + (cw - w) / 2, Y = cy + (ch - h) / 2;
     if (this.crisp) { const qw = Math.round(bw * k), qh = Math.round(bh * k); if (this.q.width !== qw || this.q.height !== qh) { this.q.width = qw; this.q.height = qh; } this.qx.imageSmoothingEnabled = true; this.qx.imageSmoothingQuality = 'high'; src.draw(this.qx, X, Y, w, h, 0, 0, qw, qh); let pic = this.q; try { pic = this.crisp.run(this.q, L.up * s); } catch (e) { this.crisp = null; console.warn('sharpening stopped', e.message); } x.drawImage(pic, bx, by, bw, bh); }
     else src.draw(x, X, Y, w, h, bx, by, bw, bh);
     if (clip.title) { const alpha = L.full ? clamp((4.6 - t) / .35, 0, 1) : 1; if (alpha > 0) drawTitle(x, clip.title, L.title, alpha); }
-    const c = (clip.caps || []).find(c => t >= c.a - .02 && t < c.b); if (c) drawCaption(x, c, t, L.caps); x.restore();
+    const c = (clip.caps || []).find(c => t >= c.a - .02 && t < c.b); if (c) drawCaption(x, c, t, L.caps, clip.style); if (clip.name) drawName(x, clip.name, L); x.restore();
   }
 }

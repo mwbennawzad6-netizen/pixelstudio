@@ -14,6 +14,7 @@ Program parts
 - bubblereel/lib/ort-wasm-simd-threaded.wasm and .js   ONNX Runtime Web, MIT (onnxruntime-MIT.txt)   https://github.com/microsoft/onnxruntime
 - bubblereel/lib/mediabunny.min.js                     mediabunny, MPL-2.0 (MPL-2.0.txt)             https://github.com/Vanilagy/mediabunny
 - video/lib/hear.js                                    transformers.js 3.8.1, Apache-2.0, and ONNX Runtime Web, MIT
+- video/lib/face.onnx                                  Ultra-Light-Fast-Generic-Face-Detector-1MB, MIT (ultraface-MIT.txt)  https://github.com/Linzaer/Ultra-Light-Fast-Generic-Face-Detector-1MB
 - video/lib/silero_vad.onnx                            Silero VAD, MIT (silero-MIT.txt)              https://github.com/snakers4/silero-vad
 - site/jspdf.umd.min.js                                jsPDF 4.2.1, MIT (jspdf-MIT.txt)              https://github.com/parallax/jsPDF
 

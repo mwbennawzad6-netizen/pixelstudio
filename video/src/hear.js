@@ -2,6 +2,7 @@
 //  1) speech - Silero VAD (MIT) finds where somebody talks, so that music and noise are never turned into words
 //  2) lang   - Whisper says which language it is
 //  3) words  - Whisper (OpenAI, Apache-2.0) writes the words down, with the time of every word
+//  4) faces  - Ultra-Light-Fast face detector (MIT) says where faces are, not whose they are, to keep them in the picture
 // Built with: npx esbuild src/hear.js --bundle --minify --format=esm (see README)
 import { env, pipeline, Tensor } from '@huggingface/transformers';
 import * as ort from 'onnxruntime-web';
@@ -19,7 +20,7 @@ env.backends.onnx.wasm.wasmPaths = { mjs: lib('ort-wasm-simd-threaded.js'), wasm
 env.backends.onnx.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) >> 1)) : 1;
 env.backends.onnx.wasm.proxy = false;
 
-let vad = null; const ears = {}, files = {};
+let vad = null, face = null; const ears = {}, files = {};
 const progress = p => { if (p && p.status === 'progress' && /\.onnx/.test(String(p.file || ''))) { files[p.name + p.file] = [p.loaded || 0, p.total || 0]; const v = Object.values(files); self.postMessage({ progress: true, loaded: v.reduce((a, b) => a + b[0], 0), total: v.reduce((a, b) => a + b[1], 0) }); } };
 const ear = size => ears[size] = ears[size] || pipeline('automatic-speech-recognition', `onnx-community/whisper-${size}_timestamped`, { dtype: 'q8', device: 'wasm', progress_callback: progress }).catch(e => { ears[size] = null; throw e; });
 
@@ -42,6 +43,15 @@ const jobs = {
   async words({ pcm, lang, size }) {
     const p = await ear(size), t = performance.now(), r = await p(pcm, { return_timestamps: 'word', language: lang, task: 'transcribe', max_new_tokens: Math.min(420, Math.round(pcm.length / RATE * 9) + 24) });
     return { words: (r.chunks || []).map(c => ({ t: c.text, a: c.timestamp[0], b: c.timestamp[1] })), took: (performance.now() - t) / 1000 };
+  },
+  // pics: small pictures, 320 x 240, RGBA. Gives back for every picture [[how sure, left, top, right, bottom], ...] from 0 to 1
+  async faces({ pics }) {
+    face = face || await ort.InferenceSession.create(new Uint8Array(await (await self.fetch(new URL('./face.onnx', self.location.href))).arrayBuffer()), { executionProviders: ['wasm'] });
+    const W = 320, H = 240, N = W * H, x = new Float32Array(3 * N), out = [], same = (a, b) => { const w = Math.min(a[3], b[3]) - Math.max(a[1], b[1]), h = Math.min(a[4], b[4]) - Math.max(a[2], b[2]), i = w > 0 && h > 0 ? w * h : 0; return i / ((a[3] - a[1]) * (a[4] - a[2]) + (b[3] - b[1]) * (b[4] - b[2]) - i) > .3; };
+    for (const p of pics) { for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) x[c * N + i] = (p[i * 4 + c] - 127) / 128;
+      const r = await face.run({ [face.inputNames[0]]: new ort.Tensor('float32', x, [1, 3, H, W]) }), s = r.scores.data, b = r.boxes.data, all = [], keep = []; for (let i = 0; i * 2 < s.length; i++) if (s[i * 2 + 1] > .75) all.push([s[i * 2 + 1], b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]]);
+      for (const f of all.sort((u, v) => v[0] - u[0])) if (keep.length < 8 && !keep.some(k => same(k, f))) keep.push(f); out.push(keep); }
+    return { faces: out };
   },
   async load({ size }) { await ear(size); return {}; },
 };

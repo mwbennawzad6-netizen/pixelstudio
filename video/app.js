@@ -743,16 +743,16 @@ function offerViral(mode) { const A = viralAsset(); if (mode === 'viral' && A) o
 function viralTimeline(A, list) { // the chosen moments on the timeline, with their title and captions as normal texts
   S.ratio = '9:16'; S.bg = 'blur'; setupPreview(); S.clips = []; S.overlays = []; S.audio = []; let t = 0;
   for (const v of list) {
-    const len = v.end - v.start, k = v.clip; S.clips.push(Object.assign(newClip(A), { in: v.start, out: v.end, fit: k.pic === 'fill' ? 'fill' : 'fit', zoom: k.pic === 'sharp' ? Math.max(1, A.w / A.h) : 1, oy: v.midY - .5 }));
+    const len = v.end - v.start, k = v.clip; S.clips.push(Object.assign(newClip(A), { in: v.start, out: v.end, fit: k.pic === 'fill' ? 'fill' : 'fit', zoom: k.pic === 'sharp' ? Math.max(1, A.w / A.h) : 1, ox: v.midX || 0, oy: v.midY - .5 }));
     if (k.title) { const lines = ['']; for (const w of k.title.split(' ')) { if (lines[lines.length - 1] && (lines[lines.length - 1] + ' ' + w).length > 22) lines.push(w); else lines[lines.length - 1] += (lines[lines.length - 1] ? ' ' : '') + w; } S.overlays.push(Object.assign(newText(lines.join('\n')), { start: t, end: t + (v.full ? Math.min(4.6, len) : len), y: v.titleY, size: 58, font: isRTL(k.title) ? 'Cairo' : 'Rubik', bold: true, color: '#0b0c0e', stroke: 0, shadow: false, box: true, boxColor: '#ffffff', boxOpacity: 1, animIn: 'none', animOut: 'none' })); }
-    for (const q of k.caps) { const x = q.words.map(w => w.w).join(' '); S.overlays.push(Object.assign(newText(q.rtl ? x : x.toUpperCase()), { start: t + q.a, end: t + Math.min(q.b, len), y: v.capsY, size: 88, stroke: 9, font: q.rtl ? 'Cairo' : 'Rubik', bold: true, animIn: 'pop', animOut: 'none' })); }
+    for (const q of k.caps) { const x = q.words.map(w => w.w).join(' '); S.overlays.push(Object.assign(newText(q.rtl || k.style === 'clean' ? x : x.toUpperCase()), { start: t + q.a, end: t + Math.min(q.b, len), y: v.capsY, size: k.style === 'clean' ? 58 : k.style === 'one' ? 132 : 88, stroke: k.style === 'clean' ? 0 : 9, box: k.style === 'clean', boxOpacity: .7, font: q.rtl ? 'Cairo' : 'Rubik', bold: true, animIn: 'pop', animOut: 'none' })); }
     t += len;
   }
   sel = null; T = 0; commit(); afterChange();
 }
 async function openViral() {
   const A = viralAsset(); if (!A) { openFiles('viral'); return; } if (exp) return; pause(); $('#viralBar').classList.add('hidden');
-  try { viralPart = viralPart || await import('./viral.js?v=7'); } catch (_) { toast('This part could not load. Check your internet and press the button again.', 4500); return; }
+  try { viralPart = viralPart || await import('./viral.js?v=8'); } catch (_) { toast('This part could not load. Check your internet and press the button again.', 4500); return; }
   viralPart.open({ toast, cleanName, Modal, autoShorts: autoShortsDialog,
     edit: (A, list) => { viralTimeline(A, list); toast('Your clip is open with its captions. Undo brings the full video back.', 4500); },
     record: (A, list) => { if (!canExport()) return; viralTimeline(A, list); const base = cleanName(A.name.replace(/\.[^.]+$/, '')).slice(0, 60); runExports(seq().map((s, i) => ({ t0: s.start, t1: s.start + s.dur, name: `${base}-viral-${list[i].n}` })), 1, pickMime()); } }, A);
